@@ -51,10 +51,17 @@ async function callClaude(key: string, system: string, user: string | unknown[],
       messages.push({ role: "assistant", content: data.content });
       continue;
     }
-    const text = (data.content ?? []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("\n");
+    const text = (data.content ?? []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
     return text;
   }
   throw new Error("The recipe search took too long. Try again.");
+}
+
+async function parseOrRepair(key: string, text: string) {
+  try { return extractJson(text); } catch {
+    const fixed = await callClaude(key, "You repair malformed JSON. Return ONLY the corrected JSON inside <json></json> tags, keeping every value.", text.slice(0, 60000), []);
+    return extractJson(fixed);
+  }
 }
 
 function extractJson(text: string) {
@@ -110,8 +117,9 @@ async function enrich(recipes: any[]) {
 
 const SB_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SB_SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-const READER_URL = (Deno.env.get("READER_URL") ?? "").replace(/\/$/, "");
-const READER_SECRET = Deno.env.get("READER_SECRET") ?? "";
+const env = (...names: string[]) => names.map((n) => Deno.env.get(n)).find((v) => v && v.trim())?.trim() ?? "";
+const READER_URL = env("READER_URL", "Reader_URL", "reader_url").replace(/\/$/, "");
+const READER_SECRET = env("READER_SECRET", "Reader_SECRET", "Reader_Secret", "reader_secret");
 const VIDEO_RE = /(tiktok\.com|instagram\.com|youtube\.com\/(shorts|watch)|youtu\.be|facebook\.com|fb\.watch|pin\.it|pinterest\.)/i;
 const EXPIRING_IMG = /(tiktokcdn|cdninstagram|fbcdn|ibyteimg|muscdn)/i;
 
@@ -165,7 +173,7 @@ Deno.serve(async (req) => {
     new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 
   try {
-    const key = Deno.env.get("ANTHROPIC_API_KEY");
+    const key = env("ANTHROPIC_API_KEY", "supabase-kitchen", "SUPABASE_KITCHEN", "supabase_kitchen");
     if (!key) return json({ error: "AI isn't set up yet: add an ANTHROPIC_API_KEY secret to the Supabase project's Edge Functions." }, 500);
 
     const body = await req.json();
@@ -185,7 +193,7 @@ Deno.serve(async (req) => {
       const runLane = async (lane: string) => {
         const system = `You find dinner recipes that are popular right now. Today is ${new Date().toDateString()}. Prefer recipes trending in the last few months. Use web search to find real, specific recipes. Only use URLs that appeared in your search results. Return ONLY JSON inside <json></json> tags: an array of 5 recipe objects.\n${RECIPE_SCHEMA}`;
         const user = `${lane}\nFind 5 dinner recipes cooked on: ${METHOD_LABEL[method]}.${extra ? ` The user is in the mood for: ${extra}.` : ""}${avoid} Mix proteins and styles. Include full ingredients and steps for each.`;
-        try { const out = extractJson(await callClaude(key, system, user, [webSearch])); return Array.isArray(out) ? out : [out]; }
+        try { const out = await parseOrRepair(key, await callClaude(key, system, user, [webSearch])); return Array.isArray(out) ? out : [out]; }
         catch (e) { laneErr = (e as Error).message; return []; }
       };
       const results = (await Promise.all(lanes.map(runLane))).flat();
@@ -226,7 +234,7 @@ Deno.serve(async (req) => {
           content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: f } });
         });
         const tools = linked.length ? [webFetch] : [];
-        const recipe = extractJson(await callClaude(key, system, content, tools));
+        const recipe = await parseOrRepair(key, await callClaude(key, system, content, tools));
         recipe.source_url = recipe.source_url || v.webpage_url || url;
         recipe.source_platform = recipe.source_platform || v.platform;
         let image: string | null = null;
@@ -255,7 +263,7 @@ Deno.serve(async (req) => {
         `Main cooking method hint: ${body.method ?? "detect it"}.`,
       ].filter(Boolean).join("\n\n");
       const text = await callClaude(key, system, user, [webFetch, webSearch]);
-      const recipe = extractJson(text);
+      const recipe = await parseOrRepair(key, text);
       if (url && !recipe.source_url) recipe.source_url = url;
       const [r2] = await enrich([recipe]);
       if (!r2.image_url && url && url !== r2.source_url) r2.image_url = (await pageImage(url)).image;

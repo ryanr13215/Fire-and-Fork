@@ -533,7 +533,12 @@ async function discover(more=false){
   const stop = loader(holder); $('#discGo').disabled = true;
   try {
     const { recipes: rs } = await ai({ action:'discover', method:discMethod, query:$('#mood').value, exclude: found.map(r=>r.title) });
-    found = found.concat(rs.map(r => ({ ...r, method: r.method || (discMethod==='any'?'other':discMethod) })));
+    const urls = new Set(found.map(r=>r.source_url).filter(Boolean));
+    found = found.concat(rs.map(r => {
+      const x = { ...r, method: r.method || (discMethod==='any'?'other':discMethod) };
+      if (x.source_url && urls.has(x.source_url)) x.source_url = ''; else if (x.source_url) urls.add(x.source_url);
+      return x;
+    }));
     stop(); drawFound(out);
   } catch (e) {
     stop();
@@ -604,9 +609,28 @@ function recipeCard(r, i, isFound){
 }
 function bindFound(root){
   root.querySelectorAll('[data-view]').forEach(b => b.onclick = () => openRecipe(found[b.dataset.view], { unsaved:true, idx:+b.dataset.view }));
-  root.querySelectorAll('[data-save]').forEach(b => b.onclick = async () => { const r = await saveRecipe(found[b.dataset.save]); if (r) { b.textContent='Saved ✓'; b.disabled=true; } });
+  root.querySelectorAll('[data-save]').forEach(b => b.onclick = async () => { b.disabled=true; b.textContent='Saving…'; const r = await saveRecipe(found[b.dataset.save]); if (r) { b.textContent='Saved ✓'; } else { b.disabled=false; b.textContent='Save'; } });
+}
+const VIDEO_HOST = /(tiktok\.com|instagram\.com|youtube\.com|youtu\.be|facebook\.com|fb\.watch|pin\.it|pinterest\.)/i;
+async function fillAmounts(r){
+  const missing = (r.ingredients||[]).filter(g => g.missing || g.qty==null).length;
+  if (missing < 2 || !r.source_url || VIDEO_HOST.test(r.source_url) || r._filled) return r;
+  toast('Getting exact amounts from the recipe page…');
+  try {
+    const { recipe: full } = await ai({ action:'import', url:r.source_url, method:r.method });
+    const fullMissing = (full.ingredients||[]).filter(g => g.missing || g.qty==null).length;
+    if ((full.ingredients||[]).length && fullMissing < missing) {
+      r.ingredients = full.ingredients;
+      if ((full.steps||[]).length >= (r.steps||[]).length) r.steps = full.steps;
+      r.servings = full.servings || r.servings; r.total_time = r.total_time || full.total_time;
+      r.image_url = r.image_url || full.image_url;
+    }
+  } catch {}
+  r._filled = true;
+  return r;
 }
 async function saveRecipe(r){
+  await fillAmounts(r);
   const row = {
     user_id:user.id, title:r.title, description:r.description, method:['blackstone','smoker','grill','oven','stovetop'].includes(r.method)?r.method:'other',
     source_url:r.source_url||null, source_platform:r.source_platform||null, why_viral:r.why_viral||null,
