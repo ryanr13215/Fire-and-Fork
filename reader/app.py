@@ -20,7 +20,12 @@ import os
 import re
 import socket
 import subprocess
+import shutil
+import sys
 import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutTimeout
 from urllib.parse import urlparse
 
 import requests
@@ -34,7 +39,14 @@ TX_KEY = os.environ.get("TRANSCRIBE_API_KEY", "")
 TX_MODEL = os.environ.get("TRANSCRIBE_MODEL", "whisper-large-v3-turbo")
 MAX_SECONDS = int(os.environ.get("MAX_VIDEO_SECONDS", "900"))
 FRAME_COUNT = int(os.environ.get("FRAME_COUNT", "8"))
-COOKIES = os.environ.get("YTDLP_COOKIES", "")  # optional Netscape cookies text, helps with Instagram
+COOKIES = os.environ.get("YTDLP_COOKIES", "")
+INFO_TIMEOUT = int(os.environ.get("INFO_TIMEOUT", "25"))
+DOWNLOAD_TIMEOUT = int(os.environ.get("DOWNLOAD_TIMEOUT", "40"))
+POOL = ThreadPoolExecutor(max_workers=8)
+
+
+def log(*a):
+    print("[reader]", *a, file=sys.stderr, flush=True)  # optional Netscape cookies text, helps with Instagram
 
 app = FastAPI(title="Fire & Fork video reader")
 
@@ -83,7 +95,7 @@ def _transcribe(audio_path: str) -> str:
             headers={"Authorization": f"Bearer {TX_KEY}"},
             files={"file": ("audio.mp3", f, "audio/mpeg")},
             data={"model": TX_MODEL, "response_format": "json"},
-            timeout=120,
+            timeout=40,
         )
     if r.status_code != 200:
         return ""
@@ -120,12 +132,15 @@ def _ydl_opts(url: str, out_dir: str, cookie_file: str | None) -> dict:
         "writeautomaticsub": True,
         "subtitleslangs": ["en.*", "en"],
         "subtitlesformat": "vtt",
-        "socket_timeout": 20,
+        "socket_timeout": 12,
+        "retries": 1,
+        "extractor_retries": 1,
+        "fragment_retries": 1,
         "remote_components": ["ejs:github"],
     }
     if cookie_file:
         opts["cookiefile"] = cookie_file
-    if "instagram.com" in url or "facebook.com" in url:
+    if any(h in url for h in ("instagram.com", "facebook.com", "tiktok.com")):
         try:
             from yt_dlp.networking.impersonate import ImpersonateTarget
             opts["impersonate"] = ImpersonateTarget.from_str("chrome")
@@ -141,71 +156,102 @@ def read(req: ReadRequest, x_reader_secret: str = Header(default="")):
     url = req.url.strip()
     _check_url(url)
 
-    with tempfile.TemporaryDirectory() as tmp:
-        cookie_file = None
-        if COOKIES:
-            cookie_file = os.path.join(tmp, "cookies.txt")
-            with open(cookie_file, "w") as f:
-                f.write(COOKIES)
-        opts = _ydl_opts(url, tmp, cookie_file)
-        try:
-            with yt_dlp.YoutubeDL({**opts, "skip_download": True, "writesubtitles": False, "writeautomaticsub": False}) as ydl:
-                info = ydl.extract_info(url, download=False)
-        except Exception as e:  # noqa: BLE001
-            msg = str(e)
-            if "login" in msg.lower() or "cookies" in msg.lower():
-                msg = "The site wants a login to show this post. Paste the caption text instead."
-            raise HTTPException(422, f"Couldn't open that video: {msg[:300]}")
+    tmp = tempfile.mkdtemp(prefix="ff-")
+    started = time.time()
+    log("read start", url)
+    try:
+        return _read(url, tmp, started)
+    finally:
+        # a timed-out download thread may still be writing; clean up a bit later
+        t = threading.Timer(120, shutil.rmtree, args=(tmp,), kwargs={"ignore_errors": True})
+        t.daemon = True
+        t.start()
 
-        if info.get("_type") == "playlist" and info.get("entries"):
-            info = next((e for e in info["entries"] if e), info)
 
-        duration = float(info.get("duration") or 0)
-        result = {
-            "title": info.get("title") or "",
-            "description": info.get("description") or "",
-            "uploader": info.get("uploader") or info.get("channel") or "",
-            "webpage_url": info.get("webpage_url") or url,
-            "platform": info.get("extractor_key") or "",
-            "thumbnail": info.get("thumbnail") or "",
-            "duration": duration,
-            "subtitles": "",
-            "transcript": "",
-            "frames": [],
-            "note": "",
-        }
+def _read(url: str, tmp: str, started: float):
+    cookie_file = None
+    if COOKIES:
+        cookie_file = os.path.join(tmp, "cookies.txt")
+        with open(cookie_file, "w") as f:
+            f.write(COOKIES)
+    opts = _ydl_opts(url, tmp, cookie_file)
 
-        if duration and duration > MAX_SECONDS:
-            result["note"] = "Video too long to read; used the caption only."
-            return result
+    def get_info():
+        with yt_dlp.YoutubeDL({**opts, "skip_download": True, "writesubtitles": False, "writeautomaticsub": False}) as ydl:
+            return ydl.extract_info(url, download=False)
 
-        try:
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                ydl.download([url])
-        except Exception as e:  # noqa: BLE001
-            result["note"] = f"Video download failed; used the caption only. ({str(e)[:160]})"
-            return result
+    try:
+        info = POOL.submit(get_info).result(timeout=INFO_TIMEOUT)
+    except FutTimeout:
+        log("info timeout", url)
+        raise HTTPException(504, "The site was too slow to answer. Used the caption instead.")
+    except Exception as e:  # noqa: BLE001
+        msg = str(e)
+        log("info error", msg[:300])
+        if "login" in msg.lower() or "cookies" in msg.lower():
+            msg = "The site wants a login to show this post. Paste the caption text instead."
+        raise HTTPException(422, f"Couldn't open that video: {msg[:300]}")
+    log("info ok", round(time.time() - started, 1), "s")
 
-        subs = sorted(glob.glob(os.path.join(tmp, "*.vtt")))
-        if subs:
-            result["subtitles"] = _vtt_to_text(subs[0])[:20000]
+    if info.get("_type") == "playlist" and info.get("entries"):
+        info = next((e for e in info["entries"] if e), info)
 
-        videos = [p for p in glob.glob(os.path.join(tmp, "video.*")) if not p.endswith((".vtt", ".part"))]
-        if videos:
-            video = videos[0]
-            if not duration:
-                try:
-                    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                                          "-of", "default=nw=1:nk=1", video], capture_output=True, text=True, timeout=20)
-                    duration = float(out.stdout.strip() or 0)
-                    result["duration"] = duration
-                except Exception:  # noqa: BLE001
-                    pass
+    duration = float(info.get("duration") or 0)
+    result = {
+        "title": info.get("title") or "",
+        "description": info.get("description") or "",
+        "uploader": info.get("uploader") or info.get("channel") or "",
+        "webpage_url": info.get("webpage_url") or url,
+        "platform": info.get("extractor_key") or "",
+        "thumbnail": info.get("thumbnail") or "",
+        "duration": duration,
+        "subtitles": "",
+        "transcript": "",
+        "frames": [],
+        "note": "",
+    }
+
+    if duration and duration > MAX_SECONDS:
+        result["note"] = "Video too long to read; used the caption only."
+        return result
+
+    def download():
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            ydl.download([url])
+
+    try:
+        POOL.submit(download).result(timeout=DOWNLOAD_TIMEOUT)
+    except FutTimeout:
+        log("download timeout")
+        result["note"] = "Video download was too slow; used the caption only."
+        return result
+    except Exception as e:  # noqa: BLE001
+        log("download error", str(e)[:300])
+        result["note"] = f"Video download failed; used the caption only. ({str(e)[:160]})"
+        return result
+    log("download ok", round(time.time() - started, 1), "s")
+
+    subs = sorted(glob.glob(os.path.join(tmp, "*.vtt")))
+    if subs:
+        result["subtitles"] = _vtt_to_text(subs[0])[:20000]
+
+    videos = [p for p in glob.glob(os.path.join(tmp, "video.*")) if not p.endswith((".vtt", ".part"))]
+    if videos:
+        video = videos[0]
+        if not duration:
+            try:
+                out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                      "-of", "default=nw=1:nk=1", video], capture_output=True, text=True, timeout=20)
+                duration = float(out.stdout.strip() or 0)
+                result["duration"] = duration
+            except Exception:  # noqa: BLE001
+                pass
+        if TX_KEY:
             audio = os.path.join(tmp, "audio.mp3")
             subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", video, "-vn", "-ac", "1", "-ar", "16000",
-                            "-b:a", "32k", audio], check=False, timeout=120)
+                            "-b:a", "32k", audio], check=False, timeout=60)
             if os.path.exists(audio) and os.path.getsize(audio) > 0:
                 result["transcript"] = _transcribe(audio)[:20000]
-            result["frames"] = _frames(video, duration, tmp)
-
-        return result
+        result["frames"] = _frames(video, duration, tmp)
+    log("read done", round(time.time() - started, 1), "s", len(result["frames"]), "frames")
+    return result
