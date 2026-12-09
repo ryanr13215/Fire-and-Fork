@@ -1,0 +1,211 @@
+"""Fire & Fork video reader.
+
+Takes a TikTok / Instagram / YouTube / Facebook / Pinterest video link and returns
+the raw material a recipe can be built from: caption and description, the
+platform's own subtitles, a speech transcript, and a handful of video frames.
+The recipe itself is written by the app's Supabase function, which sends the
+frames to a vision model.
+
+The pipeline (yt-dlp download -> transcript -> frames, with the creator's own
+written recipe preferred when the description links one) follows the approach
+of Pick-a-Recipe (https://github.com/pickeld/pick-a-recipe, MIT License).
+"""
+
+from __future__ import annotations
+
+import base64
+import glob
+import ipaddress
+import os
+import re
+import socket
+import subprocess
+import tempfile
+from urllib.parse import urlparse
+
+import requests
+import yt_dlp
+from fastapi import FastAPI, Header, HTTPException
+from pydantic import BaseModel
+
+SECRET = os.environ.get("READER_SECRET", "")
+TX_URL = os.environ.get("TRANSCRIBE_URL", "https://api.groq.com/openai/v1/audio/transcriptions")
+TX_KEY = os.environ.get("TRANSCRIBE_API_KEY", "")
+TX_MODEL = os.environ.get("TRANSCRIBE_MODEL", "whisper-large-v3-turbo")
+MAX_SECONDS = int(os.environ.get("MAX_VIDEO_SECONDS", "900"))
+FRAME_COUNT = int(os.environ.get("FRAME_COUNT", "8"))
+COOKIES = os.environ.get("YTDLP_COOKIES", "")  # optional Netscape cookies text, helps with Instagram
+
+app = FastAPI(title="Fire & Fork video reader")
+
+
+class ReadRequest(BaseModel):
+    url: str
+
+
+@app.get("/health")
+def health():
+    return {"ok": True, "yt_dlp": yt_dlp.version.__version__, "transcribe": bool(TX_KEY)}
+
+
+def _check_url(url: str) -> None:
+    p = urlparse(url)
+    if p.scheme not in ("http", "https") or not p.hostname:
+        raise HTTPException(400, "Only http(s) links are supported")
+    try:
+        for info in socket.getaddrinfo(p.hostname, None):
+            ip = ipaddress.ip_address(info[4][0])
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+                raise HTTPException(400, "That link points to a private address")
+    except socket.gaierror:
+        raise HTTPException(400, "That link's site could not be found")
+
+
+def _vtt_to_text(path: str) -> str:
+    lines, last = [], ""
+    with open(path, encoding="utf-8", errors="ignore") as f:
+        for raw in f:
+            line = re.sub(r"<[^>]+>", "", raw).strip()
+            if not line or "-->" in line or line.startswith(("WEBVTT", "Kind:", "Language:", "NOTE")) or line.isdigit():
+                continue
+            if line != last:
+                lines.append(line)
+                last = line
+    return " ".join(lines)
+
+
+def _transcribe(audio_path: str) -> str:
+    if not TX_KEY:
+        return ""
+    with open(audio_path, "rb") as f:
+        r = requests.post(
+            TX_URL,
+            headers={"Authorization": f"Bearer {TX_KEY}"},
+            files={"file": ("audio.mp3", f, "audio/mpeg")},
+            data={"model": TX_MODEL, "response_format": "json"},
+            timeout=120,
+        )
+    if r.status_code != 200:
+        return ""
+    return (r.json() or {}).get("text", "").strip()
+
+
+def _frames(video: str, duration: float, out_dir: str) -> list[str]:
+    if not duration:
+        return []
+    shots = []
+    for i in range(FRAME_COUNT):
+        t = duration * (0.06 + 0.9 * i / max(1, FRAME_COUNT - 1))
+        out = os.path.join(out_dir, f"frame_{i:02d}.jpg")
+        subprocess.run(
+            ["ffmpeg", "-loglevel", "error", "-y", "-ss", f"{t:.2f}", "-i", video,
+             "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "5", out],
+            check=False, timeout=30,
+        )
+        if os.path.exists(out) and os.path.getsize(out) > 0:
+            with open(out, "rb") as f:
+                shots.append(base64.b64encode(f.read()).decode())
+    return shots
+
+
+def _ydl_opts(url: str, out_dir: str, cookie_file: str | None) -> dict:
+    opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "noprogress": True,
+        "noplaylist": True,
+        "outtmpl": os.path.join(out_dir, "video.%(ext)s"),
+        "format": "best[height<=720][ext=mp4]/best[height<=720]/best",
+        "writesubtitles": True,
+        "writeautomaticsub": True,
+        "subtitleslangs": ["en.*", "en"],
+        "subtitlesformat": "vtt",
+        "socket_timeout": 20,
+        "remote_components": ["ejs:github"],
+    }
+    if cookie_file:
+        opts["cookiefile"] = cookie_file
+    if "instagram.com" in url or "facebook.com" in url:
+        try:
+            from yt_dlp.networking.impersonate import ImpersonateTarget
+            opts["impersonate"] = ImpersonateTarget.from_str("chrome")
+        except Exception:
+            pass
+    return opts
+
+
+@app.post("/read")
+def read(req: ReadRequest, x_reader_secret: str = Header(default="")):
+    if not SECRET or x_reader_secret != SECRET:
+        raise HTTPException(401, "Not allowed")
+    url = req.url.strip()
+    _check_url(url)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        cookie_file = None
+        if COOKIES:
+            cookie_file = os.path.join(tmp, "cookies.txt")
+            with open(cookie_file, "w") as f:
+                f.write(COOKIES)
+        opts = _ydl_opts(url, tmp, cookie_file)
+        try:
+            with yt_dlp.YoutubeDL({**opts, "skip_download": True, "writesubtitles": False, "writeautomaticsub": False}) as ydl:
+                info = ydl.extract_info(url, download=False)
+        except Exception as e:  # noqa: BLE001
+            msg = str(e)
+            if "login" in msg.lower() or "cookies" in msg.lower():
+                msg = "The site wants a login to show this post. Paste the caption text instead."
+            raise HTTPException(422, f"Couldn't open that video: {msg[:300]}")
+
+        if info.get("_type") == "playlist" and info.get("entries"):
+            info = next((e for e in info["entries"] if e), info)
+
+        duration = float(info.get("duration") or 0)
+        result = {
+            "title": info.get("title") or "",
+            "description": info.get("description") or "",
+            "uploader": info.get("uploader") or info.get("channel") or "",
+            "webpage_url": info.get("webpage_url") or url,
+            "platform": info.get("extractor_key") or "",
+            "thumbnail": info.get("thumbnail") or "",
+            "duration": duration,
+            "subtitles": "",
+            "transcript": "",
+            "frames": [],
+            "note": "",
+        }
+
+        if duration and duration > MAX_SECONDS:
+            result["note"] = "Video too long to read; used the caption only."
+            return result
+
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                ydl.download([url])
+        except Exception as e:  # noqa: BLE001
+            result["note"] = f"Video download failed; used the caption only. ({str(e)[:160]})"
+            return result
+
+        subs = sorted(glob.glob(os.path.join(tmp, "*.vtt")))
+        if subs:
+            result["subtitles"] = _vtt_to_text(subs[0])[:20000]
+
+        videos = [p for p in glob.glob(os.path.join(tmp, "video.*")) if not p.endswith((".vtt", ".part"))]
+        if videos:
+            video = videos[0]
+            if not duration:
+                try:
+                    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                          "-of", "default=nw=1:nk=1", video], capture_output=True, text=True, timeout=20)
+                    duration = float(out.stdout.strip() or 0)
+                    result["duration"] = duration
+                except Exception:  # noqa: BLE001
+                    pass
+            audio = os.path.join(tmp, "audio.mp3")
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", video, "-vn", "-ac", "1", "-ar", "16000",
+                            "-b:a", "32k", audio], check=False, timeout=120)
+            if os.path.exists(audio) and os.path.getsize(audio) > 0:
+                result["transcript"] = _transcribe(audio)[:20000]
+            result["frames"] = _frames(video, duration, tmp)
+
+        return result

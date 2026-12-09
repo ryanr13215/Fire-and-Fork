@@ -1,0 +1,271 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+const MODEL = Deno.env.get("ANTHROPIC_MODEL") ?? "claude-sonnet-5-5";
+
+const METHOD_LABEL: Record<string, string> = {
+  blackstone: "Blackstone griddle / flat-top",
+  smoker: "smoker (pellet, offset or electric)",
+  grill: "outdoor grill (gas or charcoal)",
+  oven: "oven (bake / roast / broil / sheet pan)",
+  stovetop: "stovetop (skillet, pot, wok)",
+  any: "any cooking method",
+};
+
+const RECIPE_SCHEMA = `Each recipe object:
+{
+  "title": string,
+  "description": string (1 sentence),
+  "method": one of "blackstone","smoker","grill","oven","stovetop","other",
+  "source_url": string (the exact URL of a real page you saw in search results — prefer the full written recipe page; never guess or construct a URL; "" if none),
+  "source_platform": one of "TikTok","Instagram","Pinterest","YouTube","Reddit","Blog","Other",
+  "why_viral": string (short, e.g. "12M views on TikTok" — only what sources support),
+  "servings": integer,
+  "total_time": string (e.g. "45 min"),
+  "ingredients": [ { "qty": number or null (null when the source never gives an amount), "missing": boolean (true when the source never states an amount for this ingredient), "unit": string ("" if none; use lb, oz, cup, tbsp, tsp, clove, can, each, pinch), "item": string (plain grocery name, lowercase, no prep words — "yellow onion" not "diced onion"), "prep": string (e.g. "diced", "" if none), "aisle": one of "Produce","Meat & Seafood","Dairy & Eggs","Bakery","Pantry","Spices & Seasonings","Condiments & Sauces","Frozen","Other" } ],
+  "steps": [ string ]
+}
+Convert fractions to decimals (1/2 -> 0.5). Never invent an amount: if the source does not state one (e.g. "some garlic", "a drizzle of oil", or the video never says), set "qty": null and "missing": true. "to taste" seasonings also get "missing": true. Count items stated as "2 onions" are qty 2 with unit "".`;
+
+async function callClaude(key: string, system: string, user: string | unknown[], tools: unknown[]) {
+  const messages: any[] = [{ role: "user", content: user }];
+  for (let turn = 0; turn < 4; turn++) {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "x-api-key": key,
+        "anthropic-version": "2023-06-01",
+        "anthropic-beta": "web-fetch-2025-09-10",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ model: MODEL, max_tokens: 8000, system, messages, ...(tools.length ? { tools } : {}) }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data?.error?.message ?? `Anthropic error ${res.status}`);
+    if (data.stop_reason === "pause_turn") {
+      messages.push({ role: "assistant", content: data.content });
+      continue;
+    }
+    const text = (data.content ?? []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("\n");
+    return text;
+  }
+  throw new Error("The recipe search took too long. Try again.");
+}
+
+function extractJson(text: string) {
+  const tag = text.match(/<json>([\s\S]*?)<\/json>/);
+  let raw = tag ? tag[1] : text;
+  raw = raw.replace(/```json|```/g, "").trim();
+  const start = raw.search(/[\[{]/);
+  const end = Math.max(raw.lastIndexOf("]"), raw.lastIndexOf("}"));
+  return JSON.parse(raw.slice(start, end + 1));
+}
+
+async function tiktokCaption(url: string) {
+  try {
+    const r = await fetch(`https://www.tiktok.com/oembed?url=${encodeURIComponent(url)}`);
+    if (!r.ok) return null;
+    const j = await r.json();
+    return `TikTok by ${j.author_name ?? "unknown"}. Caption: ${j.title ?? ""}`;
+  } catch { return null; }
+}
+
+const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+
+async function pageImage(url: string): Promise<{ image: string | null; dead: boolean }> {
+  if (!url || !/^https?:\/\//.test(url)) return { image: null, dead: false };
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 7000);
+  try {
+    if (/tiktok\.com/.test(url)) {
+      const r = await fetch(`https://www.tiktok.com/oembed?url=${encodeURIComponent(url)}`, { signal: ctl.signal });
+      if (r.ok) { const j = await r.json(); return { image: j.thumbnail_url ?? null, dead: false }; }
+    }
+    const r = await fetch(url, { signal: ctl.signal, redirect: "follow", headers: { "user-agent": UA, accept: "text/html" } });
+    if (r.status === 404 || r.status === 410) return { image: null, dead: true };
+    if (!r.ok || !r.body) return { image: null, dead: false };
+    const reader = r.body.getReader(); let html = ""; const dec = new TextDecoder();
+    while (html.length < 300000) { const { done, value } = await reader.read(); if (done) break; html += dec.decode(value, { stream: true }); if (/<\/head>/i.test(html)) break; }
+    reader.cancel().catch(() => {});
+    const m = html.match(/<meta[^>]+(?:property|name)=["'](?:og:image(?::secure_url)?|twitter:image(?::src)?)["'][^>]*>/i);
+    let img = m ? (m[0].match(/content=["']([^"']+)["']/i)?.[1] ?? null) : null;
+    if (!img) { const ld = html.match(/"image"\s*:\s*(?:\[\s*)?(?:\{[^}]*?"url"\s*:\s*)?"(https?:[^"]+)"/i); img = ld?.[1] ?? null; }
+    if (img) img = new URL(img.replace(/&amp;/g, "&"), r.url).toString();
+    return { image: img, dead: false };
+  } catch { return { image: null, dead: false }; } finally { clearTimeout(t); }
+}
+
+async function enrich(recipes: any[]) {
+  return await Promise.all(recipes.map(async (r) => {
+    const { image, dead } = await pageImage(r.source_url);
+    if (dead) r.source_url = "";
+    r.image_url = await persistRemote(image);
+    return r;
+  }));
+}
+
+const SB_URL = Deno.env.get("SUPABASE_URL") ?? "";
+const SB_SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const READER_URL = (Deno.env.get("READER_URL") ?? "").replace(/\/$/, "");
+const READER_SECRET = Deno.env.get("READER_SECRET") ?? "";
+const VIDEO_RE = /(tiktok\.com|instagram\.com|youtube\.com\/(shorts|watch)|youtu\.be|facebook\.com|fb\.watch|pin\.it|pinterest\.)/i;
+const EXPIRING_IMG = /(tiktokcdn|cdninstagram|fbcdn|ibyteimg|muscdn)/i;
+
+async function storeImage(bytes: Uint8Array, type = "image/jpeg"): Promise<string | null> {
+  if (!SB_URL || !SB_SERVICE) return null;
+  const ext = type.includes("png") ? "png" : type.includes("webp") ? "webp" : "jpg";
+  const path = `${new Date().toISOString().slice(0, 7)}/${crypto.randomUUID()}.${ext}`;
+  const r = await fetch(`${SB_URL}/storage/v1/object/recipe-images/${path}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${SB_SERVICE}`, apikey: SB_SERVICE, "content-type": type, "x-upsert": "true" },
+    body: bytes,
+  });
+  return r.ok ? `${SB_URL}/storage/v1/object/public/recipe-images/${path}` : null;
+}
+
+async function persistRemote(url: string | null): Promise<string | null> {
+  if (!url || !EXPIRING_IMG.test(url)) return url;
+  try {
+    const r = await fetch(url, { headers: { "user-agent": UA } });
+    if (!r.ok) return url;
+    const type = (r.headers.get("content-type") ?? "image/jpeg").split(";")[0];
+    if (!type.startsWith("image/")) return url;
+    return (await storeImage(new Uint8Array(await r.arrayBuffer()), type === "image/heic" ? "image/jpeg" : type)) ?? url;
+  } catch { return url; }
+}
+
+function b64ToBytes(b64: string) {
+  const bin = atob(b64); const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function readVideo(url: string): Promise<any | null> {
+  if (!READER_URL || !READER_SECRET) return null;
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 90000);
+  try {
+    const r = await fetch(`${READER_URL}/read`, {
+      method: "POST", signal: ctl.signal,
+      headers: { "content-type": "application/json", "x-reader-secret": READER_SECRET },
+      body: JSON.stringify({ url }),
+    });
+    if (!r.ok) return { error: (await r.json().catch(() => ({})))?.detail ?? `Video reader error ${r.status}` };
+    return await r.json();
+  } catch (e) { return { error: (e as Error).name === "AbortError" ? "The video took too long to read" : (e as Error).message }; }
+  finally { clearTimeout(t); }
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+
+  try {
+    const key = Deno.env.get("ANTHROPIC_API_KEY");
+    if (!key) return json({ error: "AI isn't set up yet: add an ANTHROPIC_API_KEY secret to the Supabase project's Edge Functions." }, 500);
+
+    const body = await req.json();
+    const webSearch = { type: "web_search_20250305", name: "web_search", max_uses: 5 };
+    const webFetch = { type: "web_fetch_20250910", name: "web_fetch", max_uses: 4 };
+
+    if (body.action === "discover") {
+      const method = METHOD_LABEL[body.method] ? body.method : "any";
+      const extra = (body.query ?? "").toString().slice(0, 200);
+      const exclude: string[] = Array.isArray(body.exclude) ? body.exclude.slice(0, 60).map(String) : [];
+      const avoid = exclude.length ? ` Do NOT include any of these already-shown recipes: ${exclude.join("; ")}.` : "";
+      const lanes = [
+        "Focus on recipes going viral on TikTok, Instagram Reels and YouTube Shorts. Link the creator's post or their written recipe page.",
+        "Focus on the most-saved recipes on Pinterest and popular food blogs (Allrecipes, Delish, Half Baked Harvest, The Kitchn, blackstoneproducts.com, Traeger, Hey Grill Hey and similar). Link the written recipe page the pin points to.",
+      ];
+      let laneErr = "";
+      const runLane = async (lane: string) => {
+        const system = `You find dinner recipes that are popular right now. Today is ${new Date().toDateString()}. Prefer recipes trending in the last few months. Use web search to find real, specific recipes. Only use URLs that appeared in your search results. Return ONLY JSON inside <json></json> tags: an array of 5 recipe objects.\n${RECIPE_SCHEMA}`;
+        const user = `${lane}\nFind 5 dinner recipes cooked on: ${METHOD_LABEL[method]}.${extra ? ` The user is in the mood for: ${extra}.` : ""}${avoid} Mix proteins and styles. Include full ingredients and steps for each.`;
+        try { const out = extractJson(await callClaude(key, system, user, [webSearch])); return Array.isArray(out) ? out : [out]; }
+        catch (e) { laneErr = (e as Error).message; return []; }
+      };
+      const results = (await Promise.all(lanes.map(runLane))).flat();
+      const seen = new Set(exclude.map((t) => t.toLowerCase()));
+      const unique = results.filter((r) => r?.title && !seen.has(r.title.toLowerCase()) && seen.add(r.title.toLowerCase()));
+      if (!unique.length) throw new Error(laneErr || "No recipes came back. Try again.");
+      return json({ recipes: await enrich(unique) });
+    }
+
+    if (body.action === "wake") {
+      if (READER_URL) fetch(`${READER_URL}/health`).catch(() => {});
+      return json({ ok: true, video_reader: !!READER_URL });
+    }
+
+    if (body.action === "import" && VIDEO_RE.test((body.url ?? "").toString()) && READER_URL) {
+      const url = (body.url ?? "").toString().trim();
+      const pasted = (body.text ?? "").toString().slice(0, 8000);
+      const v = await readVideo(url);
+      if (v && !v.error && (v.frames?.length || v.transcript || v.subtitles || v.description)) {
+        const frames: string[] = (v.frames ?? []).slice(0, 8);
+        const linked = (v.description ?? "").match(/https?:\/\/[^\s)]+/g)?.filter((u: string) => !VIDEO_RE.test(u)).slice(0, 3) ?? [];
+        const system = `You write a clean, complete dinner recipe from a cooking video. You get the post caption/description, the platform's subtitles, a speech transcript, and ${frames.length} frames from the video in order (numbered from 0). Read any ingredient lists, amounts or temperatures shown as on-screen text in the frames. Priority for amounts: (1) a written recipe the creator links in the description — use web_fetch on it, its exact amounts win; (2) amounts written in the caption or on screen; (3) amounts said out loud. Never invent amounts. Return ONLY JSON inside <json></json> tags: one recipe object, plus "photo_frame": the index of the frame that best shows the finished dish (or null if none is usable).\n${RECIPE_SCHEMA}`;
+        const content: unknown[] = [{
+          type: "text",
+          text: [
+            `Video link: ${v.webpage_url || url}`,
+            `Platform: ${v.platform}. Creator: ${v.uploader}. Title: ${v.title}`,
+            v.description && `Caption / description:\n${v.description.slice(0, 6000)}`,
+            linked.length ? `Links in the description (may be the creator's written recipe): ${linked.join(" ")}` : "",
+            v.subtitles && `Platform subtitles:\n${v.subtitles.slice(0, 8000)}`,
+            v.transcript && `Speech transcript:\n${v.transcript.slice(0, 8000)}`,
+            pasted && `Text the user pasted:\n${pasted}`,
+            `Main cooking method hint: ${body.method ?? "detect it"}.`,
+          ].filter(Boolean).join("\n\n"),
+        }];
+        frames.forEach((f, i) => {
+          content.push({ type: "text", text: `Frame ${i}:` });
+          content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: f } });
+        });
+        const tools = linked.length ? [webFetch] : [];
+        const recipe = extractJson(await callClaude(key, system, content, tools));
+        recipe.source_url = recipe.source_url || v.webpage_url || url;
+        recipe.source_platform = recipe.source_platform || v.platform;
+        let image: string | null = null;
+        const idx = Number.isInteger(recipe.photo_frame) ? recipe.photo_frame : null;
+        if (idx !== null && frames[idx]) image = await storeImage(b64ToBytes(frames[idx]));
+        if (!image && v.thumbnail) image = await persistRemote(v.thumbnail) ?? v.thumbnail;
+        recipe.image_url = image;
+        delete recipe.photo_frame;
+        recipe.read_from = ["video", v.transcript ? "speech" : "", frames.length ? "on-screen text" : ""].filter(Boolean).join(", ");
+        return json({ recipe });
+      }
+      // fall through to the caption-based import below when the reader can't open the video
+      body.reader_note = v?.error ?? "";
+    }
+
+    if (body.action === "import") {
+      const url = (body.url ?? "").toString().trim();
+      const pasted = (body.text ?? "").toString().slice(0, 8000);
+      let context = "";
+      if (url && /tiktok\.com/.test(url)) context = (await tiktokCaption(url)) ?? "";
+      const system = `You turn a recipe link, social video, or pasted caption into a clean, complete recipe. Use web_fetch to read the URL. If the page is a TikTok/Instagram post with only a partial caption, use web search to find the full written recipe from the same creator or a faithful write-up. Return ONLY JSON inside <json></json> tags: a single recipe object.\n${RECIPE_SCHEMA}`;
+      const user = [
+        url && `Link: ${url}`,
+        context && `Post info: ${context}`,
+        pasted && `Pasted text from the user:\n${pasted}`,
+        `Main cooking method hint: ${body.method ?? "detect it"}.`,
+      ].filter(Boolean).join("\n\n");
+      const text = await callClaude(key, system, user, [webFetch, webSearch]);
+      const recipe = extractJson(text);
+      if (url && !recipe.source_url) recipe.source_url = url;
+      const [r2] = await enrich([recipe]);
+      if (!r2.image_url && url && url !== r2.source_url) r2.image_url = (await pageImage(url)).image;
+      if (!r2.source_url && url) r2.source_url = url;
+      if (body.reader_note) r2.read_from = `caption only (${body.reader_note})`;
+      return json({ recipe: r2 });
+    }
+
+    return json({ error: "Unknown action" }, 400);
+  } catch (e) {
+    return json({ error: (e as Error).message }, 500);
+  }
+});

@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: fire-fork-reader
+    runtime: docker
+    dockerfilePath: ./reader/Dockerfile
+    dockerContext: ./reader
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: READER_SECRET
+        generateValue: true
+      - key: TRANSCRIBE_API_KEY
+        sync: false
