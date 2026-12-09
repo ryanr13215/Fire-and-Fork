@@ -38,7 +38,7 @@ TX_URL = os.environ.get("TRANSCRIBE_URL", "https://api.groq.com/openai/v1/audio/
 TX_KEY = os.environ.get("TRANSCRIBE_API_KEY", "")
 TX_MODEL = os.environ.get("TRANSCRIBE_MODEL", "whisper-large-v3-turbo")
 MAX_SECONDS = int(os.environ.get("MAX_VIDEO_SECONDS", "900"))
-FRAME_COUNT = int(os.environ.get("FRAME_COUNT", "8"))
+FRAME_COUNT = int(os.environ.get("FRAME_COUNT", "6"))
 COOKIES = os.environ.get("YTDLP_COOKIES", "")
 INFO_TIMEOUT = int(os.environ.get("INFO_TIMEOUT", "25"))
 DOWNLOAD_TIMEOUT = int(os.environ.get("DOWNLOAD_TIMEOUT", "40"))
@@ -102,17 +102,22 @@ def _transcribe(audio_path: str) -> str:
     return (r.json() or {}).get("text", "").strip()
 
 
-def _frames(video: str, duration: float, out_dir: str) -> list[str]:
+def _frames(video: str, duration: float, out_dir: str, budget: float = 25.0) -> list[str]:
+    """Grab FRAME_COUNT stills, jumping to the nearest keyframe so nothing is decoded in between.
+    Stops early if the time budget runs out (free servers have very little CPU)."""
     if not duration:
         return []
-    shots = []
+    shots, t0 = [], time.time()
     for i in range(FRAME_COUNT):
+        if time.time() - t0 > budget:
+            log("frame budget hit after", len(shots), "frames")
+            break
         t = duration * (0.06 + 0.9 * i / max(1, FRAME_COUNT - 1))
         out = os.path.join(out_dir, f"frame_{i:02d}.jpg")
         subprocess.run(
-            ["ffmpeg", "-loglevel", "error", "-y", "-ss", f"{t:.2f}", "-i", video,
-             "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "5", out],
-            check=False, timeout=30,
+            ["ffmpeg", "-loglevel", "error", "-y", "-threads", "1", "-skip_frame", "nokey", "-ss", f"{t:.2f}",
+             "-i", video, "-frames:v", "1", "-vf", "scale=512:-2", "-q:v", "6", out],
+            check=False, timeout=15,
         )
         if os.path.exists(out) and os.path.getsize(out) > 0:
             with open(out, "rb") as f:
@@ -127,7 +132,7 @@ def _ydl_opts(url: str, out_dir: str, cookie_file: str | None) -> dict:
         "noprogress": True,
         "noplaylist": True,
         "outtmpl": os.path.join(out_dir, "video.%(ext)s"),
-        "format": "best[height<=720][ext=mp4]/best[height<=720]/best",
+        "format": "best[height<=540][ext=mp4]/best[height<=540]/worst[ext=mp4]/worst",
         "writesubtitles": True,
         "writeautomaticsub": True,
         "subtitleslangs": ["en.*", "en"],
