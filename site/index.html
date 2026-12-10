@@ -59,7 +59,7 @@ nav.tabs button.on{color:var(--ember)}
 .muted{color:var(--tx3);font-size:13px}
 
 /* method icons */
-.methods{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-bottom:14px}
+.methods{display:grid;grid-template-columns:repeat(var(--cols,6),1fr);gap:8px;margin-bottom:14px}
 .methods.five{grid-template-columns:repeat(6,1fr)}
 .m-btn{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 2px;border-radius:14px;background:var(--bg2);border:1.5px solid var(--line);font-size:11px;color:var(--tx2);font-weight:500}
 .m-btn svg{width:30px;height:30px}
@@ -83,6 +83,8 @@ nav.tabs button.on{color:var(--ember)}
 .readfrom{font-size:12px;color:var(--sage);margin-top:6px}
 .shortcut ol{padding-left:18px;font-size:14px;color:var(--tx2)}
 .shortcut li{margin:4px 0}
+.chip.new{background:#1d3320;color:var(--sage);border-color:#2c4d30;font-weight:600}
+.feedbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 2px 12px}
 .chip.pin{background:#2e1216;color:#ff6b81;border-color:#4d1d25}
 .photo{position:relative;margin:-14px -14px 12px;aspect-ratio:16/10;overflow:hidden;border-radius:var(--r) var(--r) 0 0;background:var(--bg3)}
 .photo img{width:100%;height:100%;object-fit:cover;display:block}
@@ -232,9 +234,9 @@ ol.steps li::before{content:counter(s);flex:none;width:26px;height:26px;border-r
       <div class="sec-h"><h2>Discover</h2><span class="muted">Trending now</span></div>
       <div class="seg"><button class="on" data-seg="viral">Viral recipes</button><button data-seg="import">Import a link</button></div>
       <div id="discViral">
-        <div class="methods" id="discMethods"></div>
-        <div class="pill-row"><input id="mood" placeholder="Optional: chicken, under 30 min, spicy…"><button class="btn pri" id="discGo">Find</button></div>
-        <div id="discOut"><div class="empty"><svg><use href="#i-fire"/></svg><div>Tap a cooker and hit <b>Find</b> to pull what's blowing up on TikTok, Instagram and the web right now.</div></div></div>
+        <div class="methods" id="discMethods" style="--cols:5"></div>
+        <div class="pill-row"><input id="mood" placeholder="Want something specific? chicken, spicy, under 30 min…"><button class="btn pri" id="discGo">Find</button></div>
+        <div id="discOut"><div class="empty"><svg><use href="#i-fire"/></svg><div>Tap a cooker to see what's trending on TikTok, Instagram, Pinterest and the big recipe sites.</div></div></div>
       </div>
       <div id="discImport" class="hidden">
         <p class="muted" style="margin-bottom:10px">Paste a TikTok, Instagram, Pinterest, YouTube or recipe-site link. Video links are watched and listened to, so recipes that are only said out loud or shown on screen still come through.</p>
@@ -405,6 +407,7 @@ function renderAll(){ renderWeek(); renderRecipes(); renderList(); }
 /* ---------- tabs ---------- */
 document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.v));
 function showTab(v){
+  if (v==='disc' && !$('#discOut .r-card') && !$('#discOut .loading') && !$('#discImport:not(.hidden)')) setTimeout(showMethod, 0);
   document.querySelectorAll('nav.tabs button').forEach(x => x.classList.toggle('on', x.dataset.v===v));
   document.querySelectorAll('.view').forEach(x => x.classList.toggle('on', x.id==='v-'+v));
   window.scrollTo(0,0);
@@ -491,9 +494,14 @@ function methodBtns(active, withAll=false, allLabel='All'){
   const all = withAll ? [['all',allLabel]] : [['any','Any']];
   return all.concat(METHODS).map(([k,l]) => `<button class="m-btn ${active===k?'on':''}" data-m="${k}">${icon(k==='all'?'any':k)}${l}</button>`).join('');
 }
+const discCache = {};   // recipes already shown per cooker this session
 function drawDiscMethods(){
-  $('#discMethods').innerHTML = methodBtns(discMethod);
-  $('#discMethods').querySelectorAll('.m-btn').forEach(b => b.onclick = () => { discMethod = b.dataset.m; drawDiscMethods(); });
+  $('#discMethods').innerHTML = METHODS.map(([k,l]) => `<button class="m-btn ${discMethod===k?'on':''}" data-m="${k}">${icon(k)}${l}</button>`).join('');
+  $('#discMethods').querySelectorAll('.m-btn').forEach(b => b.onclick = () => { discMethod = b.dataset.m; $('#mood').value=''; drawDiscMethods(); showMethod(); });
+}
+function showMethod(){
+  if (discCache[discMethod]) { found = discCache[discMethod]; drawFound($('#discOut')); return; }
+  discover(false);
 }
 drawDiscMethods();
 document.querySelectorAll('[data-seg]').forEach(b => b.onclick = () => {
@@ -503,9 +511,9 @@ document.querySelectorAll('[data-seg]').forEach(b => b.onclick = () => {
   if (b.dataset.seg==='import') ai({ action:'wake' }).catch(()=>{});
 });
 
-const LOAD_MSGS = ['Scrolling TikTok so you don\'t have to…','Checking what\'s blowing up on Reels…','Reading the comments for the real measurements…','Writing it all down…','Almost plated…'];
+const LOAD_MSGS = ['Scrolling TikTok so you don\'t have to…','Checking what\'s blowing up on Reels…','Pulling the ingredient lists…','Writing it all down…','Almost plated…'];
 function loader(el){
-  let i=0; el.innerHTML = `<div class="loading"><svg class="flame"><use href="#i-fire"/></svg><div id="ldMsg">${LOAD_MSGS[0]}</div><div class="muted" style="margin-top:6px">Usually 30–90 seconds</div></div>`;
+  let i=0; el.innerHTML = `<div class="loading"><svg class="flame"><use href="#i-fire"/></svg><div id="ldMsg">${LOAD_MSGS[0]}</div><div class="muted" style="margin-top:6px">Saved picks load instantly. Fresh searches take about a minute.</div></div>`;
   const t = setInterval(()=>{ const m=el.querySelector('#ldMsg'); if(!m) return clearInterval(t); i=(i+1)%LOAD_MSGS.length; m.textContent=LOAD_MSGS[i]; }, 6000);
   return () => clearInterval(t);
 }
@@ -521,24 +529,27 @@ async function ai(body){
 }
 let found = [];
 function drawFound(out){
-  out.innerHTML = found.map((r,i) => recipeCard(r, i, true)).join('') + (found.length ? `<button class="btn more" id="discMore">Load more ${discMethod==='any'?'':mLabel(discMethod)+' '}recipes</button>` : '');
+  const mood = $('#mood').value.trim();
+  out.innerHTML = (found.length && !mood ? `<div class="feedbar"><span class="muted">${found.length} recipes · more added every Sunday</span><button class="btn sm" id="discMore">Find new</button></div>` : '') + found.map((r,i) => recipeCard(r, i, true)).join('') + '';
   bindFound(out);
   $('#discMore')?.addEventListener('click', () => discover(true));
 }
 async function discover(more=false){
   const out = $('#discOut');
   let holder = out;
-  if (more) { $('#discMore')?.remove(); holder = document.createElement('div'); out.appendChild(holder); holder.scrollIntoView({behavior:'smooth',block:'start'}); }
+  if (more) { $('#discMore')?.remove(); holder = document.createElement('div'); out.prepend(holder); window.scrollTo({top:0,behavior:'smooth'}); }
   else found = [];
   const stop = loader(holder); $('#discGo').disabled = true;
   try {
-    const { recipes: rs } = await ai({ action:'discover', method:discMethod, query:$('#mood').value, exclude: found.map(r=>r.title) });
+    const { recipes: rs } = await ai({ action:'discover', method:discMethod, query:$('#mood').value, more, exclude: found.map(r=>r.title) });
     const urls = new Set(found.map(r=>r.source_url).filter(Boolean));
-    found = found.concat(rs.map(r => {
+    const add = rs.map(r => {
       const x = { ...r, method: r.method || (discMethod==='any'?'other':discMethod) };
       if (x.source_url && urls.has(x.source_url)) x.source_url = ''; else if (x.source_url) urls.add(x.source_url);
       return x;
-    }));
+    });
+    found = more ? add.concat(found) : found.concat(add);
+    if (!$('#mood').value.trim()) discCache[discMethod] = found;
     stop(); drawFound(out);
   } catch (e) {
     stop();
@@ -590,6 +601,7 @@ function handleShare(){
 }
 function img(url, cls=''){ return url ? `<img src="${esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''; }
 function openLink(r, small=true){ return r.source_url ? `<a class="btn ${small?'sm':''}" href="${esc(r.source_url)}" target="_blank" rel="noopener">Open ↗</a>` : ''; }
+const viral = r => { const v = (r.why_viral||'').trim(); return v && v.length <= 48 && !/\b(no|not|n\/a|unknown|unclear|search results?|none)\b/i.test(v) ? v : ''; };
 function platChip(p){
   const c = {TikTok:'tt',Instagram:'ig',YouTube:'yt',Pinterest:'pin'}[p] || '';
   return p ? `<span class="chip ${c}">${esc(p)}</span>` : '';
@@ -599,7 +611,7 @@ function recipeCard(r, i, isFound){
     ${r.image_url ? `<div class="photo">${img(r.image_url)}<span class="badge">${icon(r.method,22)}</span></div>` : ''}
     <div class="row1">${r.image_url ? '' : `<div class="mi">${icon(r.method)}</div>`}<div style="flex:1;min-width:0">
       <h3>${esc(r.title)}</h3><div class="desc">${esc(r.description||'')}</div>
-      <div class="chips">${r.why_viral?`<span class="chip hot">🔥 ${esc(r.why_viral)}</span>`:''}${platChip(r.source_platform)}${r.total_time?`<span class="chip">${esc(r.total_time)}</span>`:''}<span class="chip">${(r.ingredients||[]).length} ingredients</span></div>
+      <div class="chips">${r.added_at && Date.now()-new Date(r.added_at) < 7*864e5 ? '<span class="chip new">New</span>' : ''}${viral(r)?`<span class="chip hot">🔥 ${esc(viral(r))}</span>`:''}${platChip(r.source_platform)}${r.total_time?`<span class="chip">${esc(r.total_time)}</span>`:''}<span class="chip">${(r.ingredients||[]).length} ingredients</span></div>
     </div></div>
     <div class="actions">
       <button class="btn sm" data-view="${i}">Details</button>
@@ -650,7 +662,7 @@ function openRecipe(r, opts={}){
     <div style="display:flex;gap:10px;align-items:center;color:var(--ember);margin-bottom:6px">${icon(r.method,22)}<span style="font-size:13px;font-weight:600">${mLabel(r.method)}</span></div>
     <h2>${esc(r.title)}</h2>
     <p style="color:var(--tx2);margin-top:6px">${esc(r.description||'')}</p>
-    <div class="chips">${r.why_viral?`<span class="chip hot">🔥 ${esc(r.why_viral)}</span>`:''}${platChip(r.source_platform)}${r.total_time?`<span class="chip">${esc(r.total_time)}</span>`:''}<span class="chip">Serves ${r.servings||4}</span></div>
+    <div class="chips">${viral(r)?`<span class="chip hot">🔥 ${esc(viral(r))}</span>`:''}${platChip(r.source_platform)}${r.total_time?`<span class="chip">${esc(r.total_time)}</span>`:''}<span class="chip">Serves ${r.servings||4}</span></div>
     ${r.source_url?`<div style="margin-top:12px">${openLink(r,false).replace('class="btn ','class="btn pri ').replace('Open ↗','View original recipe ↗')}<div class="muted" style="margin-top:6px;word-break:break-all">${esc(new URL(r.source_url).hostname.replace('www.',''))}</div></div>`:''}
     <h3>Add to ${iso(mondayOf(new Date()))===iso(weekStart)?'this week':'week of '+fmtMD(weekStart)}</h3>
     <div class="daypick" id="dp">${days}</div>
@@ -690,7 +702,7 @@ function renderRecipes(){
   const q = $('#recSearch').value.toLowerCase().trim();
   const rs = recipes.filter(r => (recFilter==='all' || r.method===recFilter) && (!q || r.title.toLowerCase().includes(q) || (r.ingredients||[]).some(g=>g.item?.toLowerCase().includes(q))));
   $('#recCount').textContent = `${recipes.length} saved`;
-  $('#recList').innerHTML = rs.map(r => `<button class="card r-card" style="width:100%;text-align:left" data-rid="${r.id}"><div class="row1"><div class="thumb">${r.image_url?img(r.image_url):icon(r.method)}</div><div style="flex:1;min-width:0"><h3>${esc(r.title)}</h3><div class="chips">${r.why_viral?`<span class="chip hot">🔥 ${esc(r.why_viral)}</span>`:''}${platChip(r.source_platform)}${r.total_time?`<span class="chip">${esc(r.total_time)}</span>`:''}</div></div></div></button>`).join('')
+  $('#recList').innerHTML = rs.map(r => `<button class="card r-card" style="width:100%;text-align:left" data-rid="${r.id}"><div class="row1"><div class="thumb">${r.image_url?img(r.image_url):icon(r.method)}</div><div style="flex:1;min-width:0"><h3>${esc(r.title)}</h3><div class="chips">${viral(r)?`<span class="chip hot">🔥 ${esc(viral(r))}</span>`:''}${platChip(r.source_platform)}${r.total_time?`<span class="chip">${esc(r.total_time)}</span>`:''}</div></div></div></button>`).join('')
     || `<div class="empty"><svg><use href="#i-book"/></svg><div>${recipes.length?'No matches.':'Your recipe box is empty. Save some from Discover.'}</div></div>`;
   $('#recList').querySelectorAll('[data-rid]').forEach(b => b.onclick = () => openRecipe(recipes.find(r=>r.id===b.dataset.rid)));
 }

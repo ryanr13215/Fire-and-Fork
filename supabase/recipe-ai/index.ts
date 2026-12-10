@@ -123,6 +123,23 @@ const READER_SECRET = env("READER_SECRET", "Reader_SECRET", "Reader_Secret", "re
 const VIDEO_RE = /(tiktok\.com|instagram\.com|youtube\.com\/(shorts|watch)|youtu\.be|facebook\.com|fb\.watch|pin\.it|pinterest\.)/i;
 const EXPIRING_IMG = /(tiktokcdn|cdninstagram|fbcdn|ibyteimg|muscdn)/i;
 
+const SVC = () => ({ apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}`, "content-type": "application/json" });
+async function feedGet(method: string, limit = 150): Promise<any[]> {
+  if (!SB_URL || !SB_SERVICE) return [];
+  const r = await fetch(`${SB_URL}/rest/v1/discover_feed?method=eq.${method}&select=recipe,added_at&order=added_at.desc&limit=${limit}`, { headers: SVC() });
+  if (!r.ok) return [];
+  return (await r.json()).map((row: any) => ({ ...row.recipe, added_at: row.added_at }));
+}
+async function feedAdd(method: string, recipes: unknown[]): Promise<number> {
+  if (!SB_URL || !SB_SERVICE || !recipes.length) return 0;
+  const r = await fetch(`${SB_URL}/rest/v1/rpc/add_to_feed`, { method: "POST", headers: SVC(), body: JSON.stringify({ p_method: method, p_recipes: recipes }) });
+  return r.ok ? Number(await r.json()) || 0 : 0;
+}
+async function cronKey(): Promise<string> {
+  const r = await fetch(`${SB_URL}/rest/v1/app_config?key=eq.cron_key&select=value`, { headers: SVC() });
+  return r.ok ? ((await r.json())?.[0]?.value ?? "") : "";
+}
+
 async function storeImage(bytes: Uint8Array, type = "image/jpeg"): Promise<string | null> {
   if (!SB_URL || !SB_SERVICE) return null;
   const ext = type.includes("png") ? "png" : type.includes("webp") ? "webp" : "jpg";
@@ -180,27 +197,51 @@ Deno.serve(async (req) => {
     const webSearch = { type: "web_search_20250305", name: "web_search", max_uses: 5 };
     const webFetch = { type: "web_fetch_20250910", name: "web_fetch", max_uses: 4 };
 
-    if (body.action === "discover") {
-      const method = METHOD_LABEL[body.method] ? body.method : "any";
-      const extra = (body.query ?? "").toString().slice(0, 200);
-      const exclude: string[] = Array.isArray(body.exclude) ? body.exclude.slice(0, 60).map(String) : [];
-      const avoid = exclude.length ? ` Do NOT include any of these already-shown recipes: ${exclude.join("; ")}.` : "";
+    const search = async (method: string, extra: string, exclude: string[]) => {
+      const avoid = exclude.length ? ` Do NOT include any of these recipes the user already has: ${exclude.slice(0, 80).join("; ")}.` : "";
       const lanes = [
         "Focus on recipes going viral on TikTok, Instagram Reels and YouTube Shorts. Link the creator's post or their written recipe page.",
         "Focus on the most-saved recipes on Pinterest and popular food blogs (Allrecipes, Delish, Half Baked Harvest, The Kitchn, blackstoneproducts.com, Traeger, Hey Grill Hey and similar). Link the written recipe page the pin points to.",
       ];
       let laneErr = "";
       const runLane = async (lane: string) => {
-        const system = `You find dinner recipes that are popular right now. Today is ${new Date().toDateString()}. Prefer recipes trending in the last few months. Use web search to find real, specific recipes. Only use URLs that appeared in your search results. Return ONLY JSON inside <json></json> tags: an array of 5 recipe objects.\n${RECIPE_SCHEMA}`;
+        const system = `You find dinner recipes that are popular right now. Today is ${new Date().toDateString()}. Prefer recipes trending in the last few weeks. Use web search to find real, specific recipes. Only use URLs that appeared in your search results. Return ONLY JSON inside <json></json> tags: an array of 5 recipe objects.\n${RECIPE_SCHEMA}`;
         const user = `${lane}\nFind 5 dinner recipes cooked on: ${METHOD_LABEL[method]}.${extra ? ` The user is in the mood for: ${extra}.` : ""}${avoid} Mix proteins and styles. Include full ingredients and steps for each.`;
         try { const out = await parseOrRepair(key, await callClaude(key, system, user, [webSearch])); return Array.isArray(out) ? out : [out]; }
         catch (e) { laneErr = (e as Error).message; return []; }
       };
       const results = (await Promise.all(lanes.map(runLane))).flat();
       const seen = new Set(exclude.map((t) => t.toLowerCase()));
-      const unique = results.filter((r) => r?.title && !seen.has(r.title.toLowerCase()) && seen.add(r.title.toLowerCase()));
-      if (!unique.length) throw new Error(laneErr || "No recipes came back. Try again.");
-      return json({ recipes: await enrich(unique) });
+      const unique = results.filter((r) => r?.title && !seen.has(r.title.toLowerCase()) && seen.add(r.title.toLowerCase()))
+        .map((r) => ({ ...r, method: METHOD_LABEL[r.method] ? r.method : method }));
+      if (!unique.length) throw new Error(laneErr || "No new recipes came back. Try again.");
+      return await enrich(unique);
+    };
+
+    if (body.action === "discover") {
+      const method = METHOD_LABEL[body.method] && body.method !== "any" ? body.method : "blackstone";
+      const extra = (body.query ?? "").toString().slice(0, 200);
+      if (extra) return json({ recipes: await search(method, extra, []) });  // a specific ask: live, not added to the shared feed
+      const feed = await feedGet(method);
+      if (body.more || !feed.length) {
+        const exclude = [...new Set([...feed.map((r) => r.title), ...(Array.isArray(body.exclude) ? body.exclude.map(String) : [])])];
+        const fresh = await search(method, "", exclude);
+        await feedAdd(method, fresh);
+        const now = new Date().toISOString();
+        return json({ recipes: fresh.map((r) => ({ ...r, added_at: now })), added: fresh.length });
+      }
+      return json({ recipes: feed });
+    }
+
+    if (body.action === "refresh") {
+      // weekly job: add new recipes on top of the cooker's feed, keep everything already there
+      if (!body.cron_key || body.cron_key !== (await cronKey())) return json({ error: "Not allowed" }, 401);
+      const method = METHOD_LABEL[body.method] && body.method !== "any" ? body.method : "";
+      if (!method) return json({ error: "Unknown cooker" }, 400);
+      const feed = await feedGet(method);
+      const fresh = await search(method, "", feed.map((r) => r.title));
+      const added = await feedAdd(method, fresh);
+      return json({ ok: true, method, added });
     }
 
     if (body.action === "wake") {
