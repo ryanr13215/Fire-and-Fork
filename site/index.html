@@ -94,6 +94,12 @@ nav.tabs button.on{color:var(--ember)}
 .src b{color:var(--tx3);font-weight:600;margin-left:2px}
 .src.on{background:var(--tx);color:var(--char);border-color:var(--tx)}
 .src.on b{color:var(--char)}
+.pdays{display:flex;flex-direction:column;gap:8px}
+.pdays button{display:flex;align-items:center;gap:12px;padding:13px 14px;border-radius:12px;background:var(--bg2);border:1px solid var(--line);text-align:left}
+.pdays button:disabled{opacity:.35}
+.pdays .dw{flex:none;width:64px;font-weight:700;font-family:'Bricolage Grotesque'}
+.pdays .pt{flex:1;color:var(--tx3);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r-card [data-open-card]{cursor:pointer}
 .chip.pin{background:#2e1216;color:#ff6b81;border-color:#4d1d25}
 .photo{position:relative;margin:-14px -14px 12px;aspect-ratio:16/10;overflow:hidden;border-radius:var(--r) var(--r) 0 0;background:var(--bg3)}
 .photo img{width:100%;height:100%;object-fit:cover;display:block}
@@ -234,7 +240,7 @@ ol.steps li::before{content:counter(s);flex:none;width:26px;height:26px;border-r
       <div id="days"></div>
       <div class="week-cta">
         <button class="btn" id="autoFill"><svg width="18" height="18"><use href="#i-fire"/></svg>Fill empty nights</button>
-        <button class="btn pri" id="toList"><svg width="18" height="18"><use href="#i-cart"/></svg>Build list</button>
+        <button class="btn pri" id="toList"><svg width="18" height="18"><use href="#i-cart"/></svg>Shopping list</button>
       </div>
     </section>
 
@@ -271,7 +277,7 @@ ol.steps li::before{content:counter(s);flex:none;width:26px;height:26px;border-r
       <div class="add-row"><input id="addItem" placeholder="Add an item (paper towels, 2 lb ice…)"><button class="btn pri sm" id="addItemBtn"><svg width="18" height="18"><use href="#i-plus"/></svg></button></div>
       <div id="listOut"></div>
       <div class="week-cta" style="margin-top:16px">
-        <button class="btn" id="rebuildList">Rebuild from week</button>
+        <button class="btn" id="rebuildList">Refresh list</button>
         <button class="btn" id="clearDone">Clear checked</button>
       </div>
     </section>
@@ -452,6 +458,7 @@ function renderWeek(){
     const n = Math.max(1, Math.min(24, p.servings + Number(b.dataset.d)));
     p.servings = n; renderWeek();
     await sb.from('meal_plan').update({ servings:n }).eq('id',pid);
+    autoList(iso(weekStart));
   });
 }
 function pickRecipeFor(date){
@@ -473,12 +480,14 @@ async function setDinner(date, recipeId){
   const { data, error } = await sb.from('meal_plan').upsert({ user_id:user.id, plan_date:date, recipe_id:recipeId, servings:r?.servings||4 }, { onConflict:'user_id,plan_date' }).select().single();
   if (error) return toast(error.message);
   if (date >= iso(weekStart) && date <= iso(addDays(weekStart,6))) { plan = plan.filter(p=>p.plan_date!==date).concat(data); renderWeek(); }
+  autoList(iso(mondayOf(new Date(date+'T12:00'))));
   toast(`${r.title.slice(0,32)} → ${new Date(date+'T12:00').toLocaleDateString(undefined,{weekday:'short'})}`);
 }
 async function removeDinner(date){
   const p = plan.find(x=>x.plan_date===date); if (!p) return;
   await sb.from('meal_plan').delete().eq('id',p.id);
   plan = plan.filter(x=>x.id!==p.id); renderWeek();
+  autoList(iso(weekStart));
 }
 $('#autoFill').onclick = async () => {
   if (!recipes.length) { toast('Save some recipes first'); return showTab('disc'); }
@@ -496,7 +505,7 @@ $('#autoFill').onclick = async () => {
   else if (n < open) toast(`Filled ${n} — save more recipes to fill the other ${open-n}`);
   else toast(`Filled ${n} night${n>1?'s':''}`);
 };
-$('#toList').onclick = async () => { await buildList(); showTab('list'); };
+$('#toList').onclick = async () => { await buildList(iso(weekStart), true); showTab('list'); };
 
 /* ---------- discover ---------- */
 function methodBtns(active, withAll=false, allLabel='All'){
@@ -625,19 +634,42 @@ function platChip(p){
 }
 function recipeCard(r, i, isFound){
   return `<div class="card r-card">
-    ${r.image_url ? `<div class="photo">${img(r.image_url)}<span class="badge">${icon(r.method,22)}</span></div>` : ''}
-    <div class="row1">${r.image_url ? '' : `<div class="mi">${icon(r.method)}</div>`}<div style="flex:1;min-width:0">
+    ${r.image_url ? `<div class="photo" data-open-card="${i}">${img(r.image_url)}<span class="badge">${icon(r.method,22)}</span></div>` : ''}
+    <div class="row1" data-open-card="${i}">${r.image_url ? '' : `<div class="mi">${icon(r.method)}</div>`}<div style="flex:1;min-width:0">
       <h3>${esc(r.title)}</h3><div class="desc">${esc(r.description||'')}</div>
       <div class="chips">${r.added_at && Date.now()-new Date(r.added_at) < 7*864e5 ? '<span class="chip new">New</span>' : ''}${viral(r)?`<span class="chip hot">🔥 ${esc(viral(r))}</span>`:''}${platChip(r.source_platform)}${r.total_time?`<span class="chip">${esc(r.total_time)}</span>`:''}<span class="chip">${(r.ingredients||[]).length} ingredients</span></div>
     </div></div>
     <div class="actions">
-      <button class="btn sm" data-view="${i}">Details</button>
+      <button class="btn sm pri" data-day="${i}">+ Day</button>
+      ${isFound?`<button class="btn sm" data-save="${i}" ${r._savedId?'disabled':''}>${r._savedId?'Saved ✓':'Save'}</button>`:''}
       ${openLink(r)}
-      ${isFound?`<button class="btn sm pri" data-save="${i}" ${r._savedId?'disabled':''}>${r._savedId?'Saved ✓':'Save'}</button>`:''}
     </div></div>`;
 }
+async function pickDay(r, onSavedId){
+  let wk = mondayOf(new Date());
+  const draw = async () => {
+    const a = iso(wk), b = iso(addDays(wk,6));
+    const { data: taken } = await sb.from('meal_plan').select('plan_date,recipe_id').gte('plan_date',a).lte('plan_date',b);
+    const today = iso(new Date());
+    openSheet(`<h2 style="font-size:20px">Add to which night?</h2>
+      <p class="muted" style="margin:4px 0 12px">${esc(r.title)}</p>
+      <div class="seg" id="pdWk"><button class="${iso(wk)===iso(mondayOf(new Date()))?'on':''}" data-w="0">This week</button><button class="${iso(wk)!==iso(mondayOf(new Date()))?'on':''}" data-w="7">Next week</button></div>
+      <div class="pdays">${DOW.map((dw,i) => { const d = addDays(wk,i), k = iso(d), t = (taken||[]).find(x=>x.plan_date===k), tr = t && recipes.find(x=>x.id===t.recipe_id);
+        return `<button data-pd="${k}" ${k<today?'disabled':''}><span class="dw">${dw} ${d.getDate()}</span><span class="pt">${tr ? esc(tr.title) : 'Open'}</span></button>`; }).join('')}</div>
+      <p class="muted" style="margin-top:10px;font-size:12.5px">Picking a night that's taken swaps in this recipe. The shopping list updates on its own.</p>`);
+    document.querySelectorAll('#pdWk [data-w]').forEach(x => x.onclick = () => { wk = addDays(mondayOf(new Date()), +x.dataset.w); draw(); });
+    document.querySelectorAll('[data-pd]').forEach(x => x.onclick = async () => {
+      x.disabled = true;
+      let id = r.id || r._savedId;
+      if (!id) { const sv = await saveRecipe(r); if (!sv) { x.disabled=false; return; } id = sv.id; onSavedId?.(id); }
+      await setDinner(x.dataset.pd, id); closeSheet();
+    });
+  };
+  draw();
+}
 function bindFound(root){
-  root.querySelectorAll('[data-view]').forEach(b => b.onclick = () => openRecipe(found[b.dataset.view], { unsaved:true, idx:+b.dataset.view }));
+  root.querySelectorAll('[data-day]').forEach(b => b.onclick = () => pickDay(found[b.dataset.day], () => { const s2 = root.querySelector(`[data-save="${b.dataset.day}"]`); if (s2) { s2.textContent='Saved ✓'; s2.disabled=true; } }));
+  root.querySelectorAll('.r-card [data-open-card]').forEach(b => b.onclick = () => openRecipe(found[b.dataset.openCard], { unsaved:true }));
   root.querySelectorAll('[data-save]').forEach(b => b.onclick = async () => { b.disabled=true; b.textContent='Saving…'; const r = await saveRecipe(found[b.dataset.save]); if (r) { b.textContent='Saved ✓'; } else { b.disabled=false; b.textContent='Save'; } });
 }
 const VIDEO_HOST = /(tiktok\.com|instagram\.com|youtube\.com|youtu\.be|facebook\.com|fb\.watch|pin\.it|pinterest\.)/i;
@@ -719,15 +751,16 @@ function renderRecipes(){
   const q = $('#recSearch').value.toLowerCase().trim();
   const rs = recipes.filter(r => (recFilter==='all' || r.method===recFilter) && (!q || r.title.toLowerCase().includes(q) || (r.ingredients||[]).some(g=>g.item?.toLowerCase().includes(q))));
   $('#recCount').textContent = `${recipes.length} saved`;
-  $('#recList').innerHTML = rs.map(r => `<button class="card r-card" style="width:100%;text-align:left" data-rid="${r.id}"><div class="row1"><div class="thumb">${r.image_url?img(r.image_url):icon(r.method)}</div><div style="flex:1;min-width:0"><h3>${esc(r.title)}</h3><div class="chips">${viral(r)?`<span class="chip hot">🔥 ${esc(viral(r))}</span>`:''}${platChip(r.source_platform)}${r.total_time?`<span class="chip">${esc(r.total_time)}</span>`:''}</div></div></div></button>`).join('')
+  $('#recList').innerHTML = rs.map(r => `<div class="card r-card"><div class="row1" style="align-items:center"><div class="thumb" data-rid="${r.id}">${r.image_url?img(r.image_url):icon(r.method)}</div><div style="flex:1;min-width:0" data-rid="${r.id}"><h3>${esc(r.title)}</h3><div class="chips">${platChip(r.source_platform)}${r.total_time?`<span class="chip">${esc(r.total_time)}</span>`:''}</div></div><button class="btn sm pri" data-rday="${r.id}" style="flex:none">+ Day</button></div></div>`).join('')
     || `<div class="empty"><svg><use href="#i-book"/></svg><div>${recipes.length?'No matches.':'Your recipe box is empty. Save some from Discover.'}</div></div>`;
   $('#recList').querySelectorAll('[data-rid]').forEach(b => b.onclick = () => openRecipe(recipes.find(r=>r.id===b.dataset.rid)));
+  $('#recList').querySelectorAll('[data-rday]').forEach(b => b.onclick = () => pickDay(recipes.find(r=>r.id===b.dataset.rday)));
 }
 
 /* ---------- shopping list ---------- */
-function aggregate(){
+function aggregate(planRows = plan){
   const map = new Map();
-  for (const p of plan) {
+  for (const p of planRows) {
     const r = recipes.find(x=>x.id===p.recipe_id); if (!r) continue;
     const scale = (p.servings||r.servings||4) / (r.servings||4);
     for (const g of (r.ingredients||[])) {
@@ -756,20 +789,27 @@ function aggregate(){
     return { item:x.item, qty, unit: x.missing && x.hasQty ? (unit ? unit + ' +' : '+') : unit, aisle: AISLES.includes(x.aisle)?x.aisle:'Other', for_recipes:[...x.recipes].join(', ') };
   });
 }
-async function buildList(){
-  const ws = iso(weekStart);
-  if (!plan.length) { toast('Plan some dinners first'); return; }
-  const checkedNames = new Set(list.filter(i=>!i.manual && i.checked).map(i=>i.item));
+/* The list rebuilds itself from every dinner planned that week (checked-off and hand-added items are kept). */
+const listTimers = {};
+function autoList(ws){ clearTimeout(listTimers[ws]); listTimers[ws] = setTimeout(() => buildList(ws, true), 600); }
+async function buildList(ws = iso(weekStart), silent = false){
+  const end = iso(addDays(new Date(ws+'T12:00'),6));
+  const [{ data: wkPlan }, { data: wkList }] = await Promise.all([
+    sb.from('meal_plan').select('*').gte('plan_date',ws).lte('plan_date',end),
+    sb.from('shopping_items').select('*').eq('week_start',ws),
+  ]);
+  const checkedNames = new Set((wkList||[]).filter(i=>!i.manual && i.checked).map(i=>i.item));
   const del = await sb.from('shopping_items').delete().eq('week_start',ws).eq('manual',false);
   if (del.error) return toast(del.error.message);
-  const rows = aggregate().map(x => ({ ...x, user_id:user.id, week_start:ws, manual:false, checked:checkedNames.has(x.item) }));
+  const rows = aggregate(wkPlan||[]).map(x => ({ ...x, user_id:user.id, week_start:ws, manual:false, checked:checkedNames.has(x.item) }));
   if (rows.length) { const ins = await sb.from('shopping_items').insert(rows); if (ins.error) return toast(ins.error.message); }
-  await loadWeek(); renderList(); toast(`List built: ${rows.length} items`);
+  if (ws === iso(weekStart)) { await loadWeek(); renderList(); }
+  if (!silent) toast(rows.length ? `List updated: ${rows.length} items` : 'No dinners planned that week');
 }
-$('#rebuildList').onclick = buildList;
+$('#rebuildList').onclick = () => buildList();
 function renderList(){
   $('#listWk').textContent = `For ${fmtMD(weekStart)} – ${fmtMD(addDays(weekStart,6))} · ${list.filter(i=>!i.checked).length} to get`;
-  if (!list.length) { $('#listOut').innerHTML = `<div class="empty"><svg><use href="#i-cart"/></svg><div>No list yet. Plan your week, then tap <b>Build list</b>.</div></div>`; return; }
+  if (!list.length) { $('#listOut').innerHTML = `<div class="empty"><svg><use href="#i-cart"/></svg><div>No list yet. Add dinners to the week and it fills in on its own.</div></div>`; return; }
   const groups = AISLES.map(a => [a, list.filter(i => (i.aisle||'Other')===a)]).filter(([,xs])=>xs.length);
   $('#listOut').innerHTML = groups.map(([a,xs]) => `<div class="aisle"><h4>${a}</h4>${
     xs.sort((p,q)=>p.checked-q.checked || p.item.localeCompare(q.item)).map(i => `<div class="li ${i.checked?'done':''}" data-id="${i.id}">
