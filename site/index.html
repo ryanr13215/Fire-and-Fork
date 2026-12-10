@@ -238,6 +238,7 @@ ol.steps li::before{content:counter(s);flex:none;width:26px;height:26px;border-r
   <div class="logo disp">Fire<span>&</span>Fork</div>
   <p class="tag">Viral dinners for the Blackstone, smoker, grill, oven and stovetop, planned by the week with the shopping list built for you.</p>
   <form id="authForm">
+    <input id="uname" class="hidden" placeholder="Username (shown to friends)" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="20">
     <input id="email" type="email" placeholder="Email" autocomplete="email" required>
     <input id="pw" type="password" placeholder="Password (6+ characters)" autocomplete="current-password" minlength="6" required>
     <div class="err" id="authErr"></div>
@@ -299,9 +300,9 @@ ol.steps li::before{content:counter(s);flex:none;width:26px;height:26px;border-r
       <div class="card me-card" id="meCard"></div>
       <div class="card">
         <b>Add a friend</b>
-        <p class="muted" style="margin:4px 0 10px">Send your invite link, or add someone who already uses Fire &amp; Fork by their email.</p>
+        <p class="muted" style="margin:4px 0 10px">Add someone by their username, or send your invite link.</p>
         <button class="btn pri" id="inviteBtn" style="width:100%;margin-bottom:10px">Share my invite link</button>
-        <div class="add-row" style="margin:0"><input id="frEmail" type="email" placeholder="friend@email.com" autocomplete="off"><button class="btn sm" id="frAdd">Add</button></div>
+        <div class="add-row" style="margin:0"><input id="frEmail" placeholder="@username" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"><button class="btn sm" id="frAdd">Add</button></div>
       </div>
       <div id="frRequests"></div>
       <h3 class="disp" style="font-size:18px;margin:18px 2px 8px">What friends are cooking</h3>
@@ -393,6 +394,7 @@ $('#authToggle').onclick = () => {
   $('#authBtn').textContent = signUp ? 'Create account' : 'Sign in';
   $('#authToggle').textContent = signUp ? 'Have an account? Sign in' : 'New here? Create an account';
   $('#pw').autocomplete = signUp ? 'new-password' : 'current-password';
+  $('#uname').classList.toggle('hidden', !signUp); $('#uname').required = signUp;
   $('#authErr').textContent = '';
 };
 $('#authForm').onsubmit = async e => {
@@ -401,7 +403,11 @@ $('#authForm').onsubmit = async e => {
   $('#authBtn').disabled = true; $('#authErr').textContent = '';
   try {
     if (signUp) {
-      const { data, error } = await sb.auth.signUp({ email, password, options:{ emailRedirectTo: location.origin } });
+      const username = $('#uname').value.trim().replace(/^@/,'');
+      if (!/^[A-Za-z0-9_.]{3,20}$/.test(username)) throw new Error('Username: 3–20 letters, numbers, _ or .');
+      const { data: free } = await sb.rpc('username_available', { p_username: username });
+      if (!free) throw new Error(`@${username} is taken. Try another.`);
+      const { data, error } = await sb.auth.signUp({ email, password, options:{ emailRedirectTo: location.origin, data:{ username } } });
       if (error) throw error;
       if (!data.session) { $('#authErr').style.color='var(--sage)'; $('#authErr').textContent = 'Check your email to confirm, then sign in here.'; signUp=true; $('#authToggle').click(); }
     } else {
@@ -890,13 +896,15 @@ async function loadSocial(){
 async function renderFriends(){
   await loadSocial();
   $('#meCard').innerHTML = `<div class="fr-row" style="border:0;padding:0;flex:1"><div class="av" style="width:48px;height:48px;font-size:19px">${esc(initials(me?.display_name))}</div>
-    <div class="nm"><div style="font-weight:700;font-size:17px">${esc(me?.display_name||'')}</div><div class="sub">This is how friends see you</div></div>
+    <div class="nm"><div style="font-weight:700;font-size:17px">@${esc(me?.display_name||'')}</div><div class="sub">Your username · friends add you with it</div></div>
     <button class="btn sm" id="nameEdit">Edit</button></div>`;
   $('#nameEdit').onclick = () => {
-    openSheet(`<h2 style="font-size:20px">Your name</h2><p class="muted" style="margin:4px 0 12px">Shown to friends, like "Ryan made this".</p>
-      <input id="nmIn" value="${esc(me?.display_name||'')}" maxlength="30"><button class="btn pri" id="nmSave" style="width:100%;margin-top:12px">Save</button>`);
-    $('#nmSave').onclick = async () => { const v = $('#nmIn').value.trim(); if (!v) return;
-      const { error } = await sb.from('profiles').update({ display_name:v }).eq('id', user.id); if (error) return toast(error.message);
+    openSheet(`<h2 style="font-size:20px">Your username</h2><p class="muted" style="margin:4px 0 12px">3–20 letters, numbers, _ or . Friends see it ("${esc(me?.display_name||'ryan')} made this") and add you with it.</p>
+      <input id="nmIn" value="${esc(me?.display_name||'')}" maxlength="20" autocapitalize="none" autocorrect="off" spellcheck="false"><button class="btn pri" id="nmSave" style="width:100%;margin-top:12px">Save</button>`);
+    $('#nmSave').onclick = async () => { const v = $('#nmIn').value.trim().replace(/^@/,''); if (!v) return;
+      if (!/^[A-Za-z0-9_.]{3,20}$/.test(v)) return toast('Use 3–20 letters, numbers, _ or .');
+      const { error } = await sb.from('profiles').update({ display_name:v }).eq('id', user.id);
+      if (error) return toast(/duplicate|unique/i.test(error.message) ? `@${v} is taken` : error.message);
       signals = {}; closeSheet(); renderFriends(); };
   };
   const inc = frRequests.filter(r=>r.incoming), out = frRequests.filter(r=>!r.incoming);
@@ -935,7 +943,7 @@ $('#frAdd').onclick = async () => {
   const email = $('#frEmail').value.trim(); if (!email) return;
   const { data, error } = await sb.rpc('request_friend', { p_email: email });
   if (error) return toast(error.message);
-  toast({ requested:'Request sent', accepted:"You're now friends", not_found:"No Fire & Fork account with that email. Send them your invite link instead.", self:"That's you", pending:'Already requested' }[data] || 'Done');
+  toast({ requested:'Request sent', accepted:"You're now friends", not_found:"No one with that username. Check the spelling or send your invite link.", self:"That's you", pending:'Already requested' }[data] || 'Done');
   $('#frEmail').value=''; renderFriends();
 };
 let pendingInvite = (() => { const c = new URLSearchParams(location.search).get('invite'); if (c) history.replaceState(null,'',location.pathname); return c; })();
