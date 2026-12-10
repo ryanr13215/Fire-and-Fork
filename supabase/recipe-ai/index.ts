@@ -357,18 +357,10 @@ Deno.serve(async (req) => {
     };
 
     if (body.action === "discover") {
+      // Cost control: the app only reads the saved feed. New recipes come from the Sunday job alone.
       const method = METHOD_LABEL[body.method] && body.method !== "any" ? body.method : "blackstone";
-      const extra = (body.query ?? "").toString().slice(0, 200);
-      if (extra) return json({ recipes: await search(method, extra, []) });  // a specific ask: live, not added to the shared feed
-      const feed = await feedGet(method);
-      if (body.more || !feed.length) {
-        const exclude = [...new Set([...feed.map((r) => r.title), ...(Array.isArray(body.exclude) ? body.exclude.map(String) : [])])];
-        const fresh = await search(method, "", exclude);
-        await feedAdd(method, fresh);
-        const now = new Date().toISOString();
-        return json({ recipes: fresh.map((r) => ({ ...r, added_at: now })), added: fresh.length });
-      }
-      return json({ recipes: feed });
+      if (body.more || body.query) return json({ error: "New recipes are added every Sunday." }, 403);
+      return json({ recipes: await feedGet(method, 300) });
     }
 
     if (body.action === "refresh") {

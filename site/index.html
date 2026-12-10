@@ -50,7 +50,7 @@ header.top{position:sticky;top:0;z-index:20;background:rgba(26,20,17,.92);backdr
 header.top h1{font-size:22px;font-weight:800}
 header.top h1 span{color:var(--ember)}
 main{padding:16px 16px calc(96px + var(--safe-b))}
-nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:30;display:grid;grid-template-columns:repeat(4,1fr);background:rgba(20,15,13,.96);backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:8px 6px calc(8px + var(--safe-b))}
+nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:30;display:grid;grid-template-columns:repeat(5,1fr);background:rgba(20,15,13,.96);backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:8px 6px calc(8px + var(--safe-b))}
 nav.tabs button{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:var(--tx3);padding:4px}
 nav.tabs button svg{width:24px;height:24px}
 nav.tabs button.on{color:var(--ember)}
@@ -100,6 +100,28 @@ nav.tabs button.on{color:var(--ember)}
 .pdays .dw{flex:none;width:64px;font-weight:700;font-family:'Bricolage Grotesque'}
 .pdays .pt{flex:1;color:var(--tx3);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .r-card [data-open-card]{cursor:pointer}
+.social{margin-top:8px;font-size:12.5px;color:var(--gold);display:flex;align-items:center;gap:6px;min-height:0}
+.social:empty{display:none}
+.social .av{display:inline-flex}
+.social .av span{width:20px;height:20px;border-radius:50%;background:#3d2a14;color:var(--gold);font-size:10px;font-weight:700;display:grid;place-items:center;border:1.5px solid var(--bg2);margin-left:-6px}
+.social .av span:first-child{margin-left:0}
+.stars{display:flex;gap:6px;margin:10px 0 14px}
+.stars button{font-size:32px;line-height:1;color:var(--line);padding:2px}
+.stars button.on{color:var(--gold)}
+.mini-stars{color:var(--gold);letter-spacing:1px}
+.rate-btn{font-size:11.5px;padding:4px 8px;border-radius:8px;background:#3d2a14;color:var(--gold);border:1px solid #5a3e1c;font-weight:600;white-space:nowrap}
+.fr-row{display:flex;align-items:center;gap:12px;padding:10px 2px;border-bottom:1px solid var(--line)}
+.fr-row .av{width:38px;height:38px;border-radius:50%;background:#3d2a14;color:var(--gold);display:grid;place-items:center;font-weight:800;font-family:'Bricolage Grotesque';flex:none}
+.fr-row .nm{flex:1;min-width:0}
+.fr-row .nm .sub{font-size:12.5px;color:var(--tx3)}
+.act{display:flex;gap:12px;padding:12px;background:var(--bg2);border:1px solid var(--line);border-radius:var(--r);margin-bottom:10px}
+.act .thumb{width:64px;height:64px}
+.act .who{font-size:13px;color:var(--tx2)}
+.act .who b{color:var(--tx)}
+.act .ttl{font-weight:700;margin:2px 0}
+.act .note{font-size:13px;color:var(--tx2);font-style:italic;margin-top:3px}
+.me-card{display:flex;align-items:center;gap:12px}
+.me-card .av{width:48px;height:48px;font-size:20px}
 .chip.pin{background:#2e1216;color:#ff6b81;border-color:#4d1d25}
 .photo{position:relative;margin:-14px -14px 12px;aspect-ratio:16/10;overflow:hidden;border-radius:var(--r) var(--r) 0 0;background:var(--bg3)}
 .photo img{width:100%;height:100%;object-fit:cover;display:block}
@@ -206,6 +228,7 @@ ol.steps li::before{content:counter(s);flex:none;width:26px;height:26px;border-r
     <symbol id="i-l" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></symbol>
     <symbol id="i-r" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="#10200f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.6-5.5 6.5-5.5s5.5 2 6.5 5.5"/><circle cx="17" cy="9" r="2.8"/><path d="M16.5 14.6c2.6.2 4.3 2 5 4.9"/></symbol>
     <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></symbol>
   </defs>
 </svg>
@@ -250,7 +273,7 @@ ol.steps li::before{content:counter(s);flex:none;width:26px;height:26px;border-r
       <div class="seg"><button class="on" data-seg="viral">Viral recipes</button><button data-seg="import">Import a link</button></div>
       <div id="discViral">
         <div class="methods" id="discMethods" style="--cols:5"></div>
-        <div class="pill-row"><input id="mood" placeholder="Want something specific? chicken, spicy, under 30 min…"><button class="btn pri" id="discGo">Find</button></div>
+        <div class="pill-row"><input id="mood" type="search" placeholder="Search these recipes: chicken, tacos, ribs…"></div>
         <div id="discOut"><div class="empty"><svg><use href="#i-fire"/></svg><div>Tap a cooker to see what's trending on TikTok, Instagram, Pinterest and the big recipe sites.</div></div></div>
       </div>
       <div id="discImport" class="hidden">
@@ -271,6 +294,22 @@ ol.steps li::before{content:counter(s);flex:none;width:26px;height:26px;border-r
     </section>
 
     <!-- LIST -->
+    <section class="view" id="v-friends">
+      <div class="sec-h"><h2>Friends</h2><span class="muted" id="frCount"></span></div>
+      <div class="card me-card" id="meCard"></div>
+      <div class="card">
+        <b>Add a friend</b>
+        <p class="muted" style="margin:4px 0 10px">Send your invite link, or add someone who already uses Fire &amp; Fork by their email.</p>
+        <button class="btn pri" id="inviteBtn" style="width:100%;margin-bottom:10px">Share my invite link</button>
+        <div class="add-row" style="margin:0"><input id="frEmail" type="email" placeholder="friend@email.com" autocomplete="off"><button class="btn sm" id="frAdd">Add</button></div>
+      </div>
+      <div id="frRequests"></div>
+      <h3 class="disp" style="font-size:18px;margin:18px 2px 8px">What friends are cooking</h3>
+      <div id="frActivity"></div>
+      <h3 class="disp" style="font-size:18px;margin:18px 2px 4px">Your friends</h3>
+      <div id="frList"></div>
+    </section>
+
     <section class="view" id="v-list">
       <div class="sec-h"><h2>Shopping list</h2><button class="btn sm" id="shareList">Share</button></div>
       <div class="muted" id="listWk" style="margin:-6px 2px 10px"></div>
@@ -288,6 +327,7 @@ ol.steps li::before{content:counter(s);flex:none;width:26px;height:26px;border-r
     <button data-v="disc"><svg><use href="#i-fire"/></svg>Discover</button>
     <button data-v="rec"><svg><use href="#i-book"/></svg>Recipes</button>
     <button data-v="list"><svg><use href="#i-cart"/></svg>List</button>
+    <button data-v="friends"><svg><use href="#i-users"/></svg>Friends</button>
   </nav>
 </div>
 
@@ -400,8 +440,9 @@ if (!s0) $('#auth').classList.remove('hidden');
 
 /* ---------- data ---------- */
 async function loadAll(){
-  await Promise.all([loadRecipes(), loadWeek()]);
+  await Promise.all([loadRecipes(), loadWeek(), loadSocial()]);
   renderAll();
+  handleInvite();
 }
 async function loadRecipes(){
   const { data, error } = await sb.from('recipes').select('*').order('created_at',{ascending:false});
@@ -422,6 +463,7 @@ function renderAll(){ renderWeek(); renderRecipes(); renderList(); }
 /* ---------- tabs ---------- */
 document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.v));
 function showTab(v){
+  if (v==='friends') renderFriends();
   if (v==='disc' && !$('#discOut .r-card') && !$('#discOut .loading') && !$('#discImport:not(.hidden)')) setTimeout(showMethod, 0);
   document.querySelectorAll('nav.tabs button').forEach(x => x.classList.toggle('on', x.dataset.v===v));
   document.querySelectorAll('.view').forEach(x => x.classList.toggle('on', x.id==='v-'+v));
@@ -445,11 +487,12 @@ function renderWeek(){
           <div class="t">${esc(r.title)}</div>
           <div class="s"><span class="mi">${icon(r.method,16)}</span>${mLabel(r.method)}${r.total_time?` · ${esc(r.total_time)}`:''}</div>
         </div>
-        <div class="stepper" data-pid="${p.id}"><button data-d="-1">−</button><span style="min-width:18px;text-align:center;font-size:13px">${p.servings}</span><button data-d="1">+</button></div>`
+        ${key <= today ? rateBit(r, key) : `<div class="stepper" data-pid="${p.id}"><button data-d="-1">−</button><span style="min-width:18px;text-align:center;font-size:13px">${p.servings}</span><button data-d="1">+</button></div>`}`
       : `<button class="body add" data-add="${key}"><svg width="18" height="18"><use href="#i-plus"/></svg>Plan dinner</button>`}
     </div>`;
   }).join('');
   $('#days').querySelectorAll('[data-add]').forEach(b => b.onclick = () => pickRecipeFor(b.dataset.add));
+  $('#days').querySelectorAll('[data-rate]').forEach(b => b.onclick = () => rateSheet(recipes.find(r=>r.id===b.dataset.rate), b.dataset.on));
   $('#days').querySelectorAll('[data-open]').forEach(b => b.onclick = () => {
     const key = b.closest('.day').dataset.date; openRecipe(recipes.find(r=>r.id===b.dataset.open), { planDate:key });
   });
@@ -554,20 +597,21 @@ function drawFound(out){
   const counts = {}; found.forEach(r => counts[srcOf(r)] = (counts[srcOf(r)]||0)+1);
   if (srcFilter !== 'All' && !counts[srcFilter]) srcFilter = 'All';
   const chips = found.length ? `<div class="srcbar">${SOURCES.filter(x => x==='All' || counts[x]).map(x => `<button class="src ${srcFilter===x?'on':''}" data-src="${x}">${x}${x==='All'?'':` <b>${counts[x]}</b>`}</button>`).join('')}</div>` : '';
-  const shown = found.map((r,i) => [r,i]).filter(([r]) => srcFilter==='All' || srcOf(r)===srcFilter);
-  out.innerHTML = (found.length && !mood ? `<div class="feedbar"><span class="muted">${found.length} recipes · more added every Sunday</span><button class="btn sm" id="discMore">Find new</button></div>` : '') + chips + shown.map(([r,i]) => recipeCard(r, i, true)).join('');
+  const q = mood.toLowerCase();
+  const shown = found.map((r,i) => [r,i]).filter(([r]) => (srcFilter==='All' || srcOf(r)===srcFilter) && (!q || [r.title, r.description, ...(r.ingredients||[]).map(g=>g.item)].join(' ').toLowerCase().includes(q)));
+  out.innerHTML = (found.length ? `<div class="feedbar"><span class="muted">${found.length} recipes · new picks every Sunday</span></div>` : '') + chips + (shown.map(([r,i]) => recipeCard(r, i, true)).join('') || `<div class="empty">No ${esc(mLabel(discMethod))} recipes match “${esc(mood)}”.</div>`);
+  fillSocial(out);
   out.querySelectorAll('[data-src]').forEach(b => b.onclick = () => { srcFilter = b.dataset.src; drawFound(out); });
   bindFound(out);
-  $('#discMore')?.addEventListener('click', () => discover(true));
 }
 async function discover(more=false){
   const out = $('#discOut');
   let holder = out;
   if (more) { $('#discMore')?.remove(); holder = document.createElement('div'); out.prepend(holder); window.scrollTo({top:0,behavior:'smooth'}); }
   else found = [];
-  const stop = loader(holder); $('#discGo').disabled = true;
+  const stop = loader(holder); 
   try {
-    const { recipes: rs } = await ai({ action:'discover', method:discMethod, query:$('#mood').value, more, exclude: found.map(r=>r.title) });
+    const { recipes: rs } = await ai({ action:'discover', method:discMethod });
     const urls = new Set(found.map(r=>r.source_url).filter(Boolean));
     const add = rs.map(r => {
       const x = { ...r, method: r.method || (discMethod==='any'?'other':discMethod) };
@@ -575,16 +619,16 @@ async function discover(more=false){
       return x;
     });
     found = more ? add.concat(found) : found.concat(add);
-    if (!$('#mood').value.trim()) discCache[discMethod] = found;
+    discCache[discMethod] = found;
     stop(); drawFound(out);
   } catch (e) {
     stop();
     holder.innerHTML = `<div class="card"><b>Couldn't fetch recipes.</b><div class="muted" style="margin-top:4px">${esc(e.message)}</div></div>` + (more && found.length ? `<button class="btn more" id="discMore">Try again</button>` : '');
     $('#discMore')?.addEventListener('click', () => { holder.remove(); discover(true); });
   }
-  $('#discGo').disabled = false;
+  
 }
-$('#discGo').onclick = () => discover(false);
+$('#mood').oninput = () => drawFound($('#discOut'));
 $('#impPaste').onclick = async () => {
   try { const t = (await navigator.clipboard.readText()).trim(); if (!t) return toast('Clipboard is empty');
     const m = t.match(/https?:\/\/\S+/); if (m) { $('#impUrl').value = m[0]; if (t !== m[0]) $('#impText').value = t; } else $('#impText').value = t;
@@ -639,6 +683,7 @@ function recipeCard(r, i, isFound){
       <h3>${esc(r.title)}</h3><div class="desc">${esc(r.description||'')}</div>
       <div class="chips">${r.added_at && Date.now()-new Date(r.added_at) < 7*864e5 ? '<span class="chip new">New</span>' : ''}${viral(r)?`<span class="chip hot">🔥 ${esc(viral(r))}</span>`:''}${platChip(r.source_platform)}${r.total_time?`<span class="chip">${esc(r.total_time)}</span>`:''}<span class="chip">${(r.ingredients||[]).length} ingredients</span></div>
     </div></div>
+    <div class="social" data-key="${esc(recipeKey(r))}"></div>
     <div class="actions">
       <button class="btn sm pri" data-day="${i}">+ Day</button>
       ${isFound?`<button class="btn sm" data-save="${i}" ${r._savedId?'disabled':''}>${r._savedId?'Saved ✓':'Save'}</button>`:''}
@@ -712,6 +757,8 @@ function openRecipe(r, opts={}){
     <h2>${esc(r.title)}</h2>
     <p style="color:var(--tx2);margin-top:6px">${esc(r.description||'')}</p>
     <div class="chips">${viral(r)?`<span class="chip hot">🔥 ${esc(viral(r))}</span>`:''}${platChip(r.source_platform)}${r.total_time?`<span class="chip">${esc(r.total_time)}</span>`:''}<span class="chip">Serves ${r.servings||4}</span></div>
+    <div class="social" data-key="${esc(recipeKey(r))}" style="font-size:13.5px"></div>
+    <button class="btn" id="rMade" style="width:100%;margin-top:12px">🍳 I made this · rate it</button>
     ${r.source_url?`<div style="margin-top:12px">${openLink(r,false).replace('class="btn ','class="btn pri ').replace('Open ↗','View original recipe ↗')}<div class="muted" style="margin-top:6px;word-break:break-all">${esc(new URL(r.source_url).hostname.replace('www.',''))}</div></div>`:''}
     <h3>Add to ${iso(mondayOf(new Date()))===iso(weekStart)?'this week':'week of '+fmtMD(weekStart)}</h3>
     <div class="daypick" id="dp">${days}</div>
@@ -730,6 +777,8 @@ function openRecipe(r, opts={}){
     await setDinner(b.dataset.day, id); closeSheet();
   });
   $('#rSave')?.addEventListener('click', async () => { if (await saveRecipe(r)) closeSheet(); });
+  $('#rMade').onclick = () => rateSheet(r, opts.planDate);
+  fillSocial($('#sheetBody'));
   $('#rUnplan')?.addEventListener('click', async () => { await removeDinner(opts.planDate); closeSheet(); });
   $('#rDel')?.addEventListener('click', async e => {
     if (e.target.dataset.sure !== '1') { e.target.dataset.sure='1'; e.target.textContent='Tap again to delete'; return; }
@@ -751,10 +800,151 @@ function renderRecipes(){
   const q = $('#recSearch').value.toLowerCase().trim();
   const rs = recipes.filter(r => (recFilter==='all' || r.method===recFilter) && (!q || r.title.toLowerCase().includes(q) || (r.ingredients||[]).some(g=>g.item?.toLowerCase().includes(q))));
   $('#recCount').textContent = `${recipes.length} saved`;
-  $('#recList').innerHTML = rs.map(r => `<div class="card r-card"><div class="row1" style="align-items:center"><div class="thumb" data-rid="${r.id}">${r.image_url?img(r.image_url):icon(r.method)}</div><div style="flex:1;min-width:0" data-rid="${r.id}"><h3>${esc(r.title)}</h3><div class="chips">${platChip(r.source_platform)}${r.total_time?`<span class="chip">${esc(r.total_time)}</span>`:''}</div></div><button class="btn sm pri" data-rday="${r.id}" style="flex:none">+ Day</button></div></div>`).join('')
+  $('#recList').innerHTML = rs.map(r => `<div class="card r-card"><div class="row1" style="align-items:center"><div class="thumb" data-rid="${r.id}">${r.image_url?img(r.image_url):icon(r.method)}</div><div style="flex:1;min-width:0" data-rid="${r.id}"><h3>${esc(r.title)}</h3><div class="chips">${platChip(r.source_platform)}${r.total_time?`<span class="chip">${esc(r.total_time)}</span>`:''}</div><div class="social" data-key="${esc(recipeKey(r))}"></div></div><button class="btn sm pri" data-rday="${r.id}" style="flex:none">+ Day</button></div></div>`).join('')
     || `<div class="empty"><svg><use href="#i-book"/></svg><div>${recipes.length?'No matches.':'Your recipe box is empty. Save some from Discover.'}</div></div>`;
   $('#recList').querySelectorAll('[data-rid]').forEach(b => b.onclick = () => openRecipe(recipes.find(r=>r.id===b.dataset.rid)));
   $('#recList').querySelectorAll('[data-rday]').forEach(b => b.onclick = () => pickDay(recipes.find(r=>r.id===b.dataset.rday)));
+  fillSocial($('#recList'));
+}
+
+/* ---------- friends, ratings, "who made this" ---------- */
+let me = null, friends = [], frRequests = [], myCooks = [], signals = {}, sigPending = new Set();
+function rateBit(r, day){
+  const c = myCooks.find(x => x.cooked_on===day && x.recipe_key===recipeKey(r));
+  return c ? `<span class="mini-stars">${c.rating ? stars(c.rating) : '✓'}</span>` : `<button class="rate-btn" data-rate="${r.id}" data-on="${day}">Rate</button>`;
+}
+function recipeKey(r){
+  const u = (r.source_url||'').trim();
+  if (u) { try { const x = new URL(u); return (x.hostname.replace(/^www\.|^m\./,'') + x.pathname.replace(/\/$/,'')).toLowerCase(); } catch {} }
+  return 't:' + (r.title||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+}
+const initials = n => ((n||'?').replace(/[^\p{L}\p{N}\s]/gu,'').trim().split(/\s+/).filter(Boolean).map(w=>w[0]).join('').slice(0,2) || '?').toUpperCase();
+const stars = n => n ? '★'.repeat(Math.round(n)) : '';
+function socialText(sg){
+  if (!sg) return '';
+  const parts = [];
+  if (sg.cnt) {
+    const names = (sg.names||[]).filter(Boolean);
+    const who = sg.cnt === 1 ? `<b>${esc(names[0]||'A friend')}</b> made this`
+      : sg.cnt === 2 ? `<b>${esc(names[0])}</b> and <b>${esc(names[1])}</b> made this`
+      : `<b>${sg.cnt} people you know</b> made this`;
+    parts.push(`<span class="av">${names.slice(0,3).map(n=>`<span>${esc(initials(n))}</span>`).join('')}</span><span>${who}${sg.avg_rating?` · <span class="mini-stars">★</span>${sg.avg_rating}`:''}</span>`);
+  }
+  if (sg.my_count) parts.push(`<span style="color:var(--sage)">You made it${sg.my_count>1?` ${sg.my_count}×`:''}${sg.my_rating?` · ★${sg.my_rating}`:''}</span>`);
+  return parts.join('<span class="muted">·</span>');
+}
+async function fillSocial(root){
+  const els = [...root.querySelectorAll('.social[data-key]')];
+  const need = [...new Set(els.map(e=>e.dataset.key))].filter(k => !(k in signals) && !sigPending.has(k));
+  if (need.length) {
+    need.forEach(k => sigPending.add(k));
+    for (let i=0;i<need.length;i+=200) {
+      const { data } = await sb.rpc('friend_signals', { p_keys: need.slice(i,i+200) });
+      need.slice(i,i+200).forEach(k => { signals[k] = null; sigPending.delete(k); });
+      (data||[]).forEach(row => signals[row.recipe_key] = row);
+    }
+  }
+  els.forEach(e => { e.innerHTML = socialText(signals[e.dataset.key]); });
+}
+function rateSheet(r, onDate){
+  if (!r) return;
+  let rating = 0;
+  const today = iso(new Date());
+  openSheet(`<h2 style="font-size:20px">How was it?</h2>
+    <p class="muted" style="margin:4px 0 0">${esc(r.title)}</p>
+    <div class="stars" id="rsStars">${[1,2,3,4,5].map(n=>`<button data-n="${n}">★</button>`).join('')}</div>
+    <textarea id="rsNote" rows="2" placeholder="Optional note for friends: kids loved it, add more garlic…"></textarea>
+    <label class="muted" style="display:block;margin:10px 0 4px">Cooked on</label>
+    <input id="rsDate" type="date" value="${onDate||today}" max="${today}">
+    <button class="btn pri" id="rsSave" style="width:100%;margin-top:14px">Save</button>
+    <p class="muted" style="margin-top:8px;font-size:12.5px">Your friends will see "${esc(me?.display_name||'You')} made this" on this recipe.</p>`);
+  const paint = () => document.querySelectorAll('#rsStars button').forEach(b => b.classList.toggle('on', +b.dataset.n <= rating));
+  document.querySelectorAll('#rsStars button').forEach(b => b.onclick = () => { rating = +b.dataset.n; paint(); });
+  $('#rsSave').onclick = async () => {
+    $('#rsSave').disabled = true;
+    const { id, _savedId, added_at, ...snap } = r;
+    const row = { user_id:user.id, recipe_key:recipeKey(r), title:r.title, method:r.method, image_url:r.image_url||null, source_url:r.source_url||null,
+      recipe:snap, rating: rating||null, note: $('#rsNote').value.trim()||null, cooked_on: $('#rsDate').value || today };
+    const { data, error } = await sb.from('cooks').insert(row).select().single();
+    if (error) { $('#rsSave').disabled = false; return toast(error.message); }
+    myCooks.unshift(data); delete signals[row.recipe_key];
+    closeSheet(); renderWeek(); toast(rating ? `Rated ${'★'.repeat(rating)}` : 'Marked as made');
+  };
+}
+async function loadSocial(){
+  const [{ data: prof }, { data: fr }, { data: mine }] = await Promise.all([
+    sb.from('profiles').select('*').eq('id', user.id).maybeSingle(),
+    sb.from('friendships').select('*'),
+    sb.from('cooks').select('*').eq('user_id', user.id).order('cooked_on',{ascending:false}).limit(300),
+  ]);
+  me = prof; myCooks = mine||[];
+  const otherIds = (fr||[]).map(f => f.requester===user.id ? f.addressee : f.requester);
+  const { data: profs } = otherIds.length ? await sb.from('profiles').select('id,display_name').in('id', otherIds) : { data: [] };
+  const nameOf = id => (profs||[]).find(x=>x.id===id)?.display_name || 'Someone';
+  friends = (fr||[]).filter(f=>f.status==='accepted').map(f => { const id = f.requester===user.id ? f.addressee : f.requester; return { fid:f.id, id, name:nameOf(id) }; });
+  frRequests = (fr||[]).filter(f=>f.status==='pending').map(f => ({ fid:f.id, incoming: f.addressee===user.id, id: f.requester===user.id ? f.addressee : f.requester, name: nameOf(f.requester===user.id ? f.addressee : f.requester) }));
+  $('#frCount').textContent = friends.length ? `${friends.length} friend${friends.length>1?'s':''}` : '';
+  const badge = frRequests.filter(r=>r.incoming).length;
+  document.querySelector('nav.tabs [data-v=friends]').innerHTML = `<svg><use href="#i-users"/></svg>Friends${badge?` <b style="color:var(--ember)">•</b>`:''}`;
+}
+async function renderFriends(){
+  await loadSocial();
+  $('#meCard').innerHTML = `<div class="fr-row" style="border:0;padding:0;flex:1"><div class="av" style="width:48px;height:48px;font-size:19px">${esc(initials(me?.display_name))}</div>
+    <div class="nm"><div style="font-weight:700;font-size:17px">${esc(me?.display_name||'')}</div><div class="sub">This is how friends see you</div></div>
+    <button class="btn sm" id="nameEdit">Edit</button></div>`;
+  $('#nameEdit').onclick = () => {
+    openSheet(`<h2 style="font-size:20px">Your name</h2><p class="muted" style="margin:4px 0 12px">Shown to friends, like "Ryan made this".</p>
+      <input id="nmIn" value="${esc(me?.display_name||'')}" maxlength="30"><button class="btn pri" id="nmSave" style="width:100%;margin-top:12px">Save</button>`);
+    $('#nmSave').onclick = async () => { const v = $('#nmIn').value.trim(); if (!v) return;
+      const { error } = await sb.from('profiles').update({ display_name:v }).eq('id', user.id); if (error) return toast(error.message);
+      signals = {}; closeSheet(); renderFriends(); };
+  };
+  const inc = frRequests.filter(r=>r.incoming), out = frRequests.filter(r=>!r.incoming);
+  $('#frRequests').innerHTML = (inc.length ? `<div class="card"><b>Friend requests</b>${inc.map(r => `<div class="fr-row"><div class="av">${esc(initials(r.name))}</div><div class="nm"><b>${esc(r.name)}</b><div class="sub">wants to be friends</div></div><button class="btn sm pri" data-acc="${r.fid}">Accept</button><button class="btn sm" data-dec="${r.fid}">✕</button></div>`).join('')}</div>` : '')
+    + (out.length ? `<div class="muted" style="margin:0 2px 8px">Waiting on: ${out.map(r=>esc(r.name)).join(', ')}</div>` : '');
+  document.querySelectorAll('[data-acc]').forEach(b => b.onclick = async () => { await sb.from('friendships').update({ status:'accepted' }).eq('id', b.dataset.acc); signals = {}; renderFriends(); toast('Friend added'); });
+  document.querySelectorAll('[data-dec]').forEach(b => b.onclick = async () => { await sb.from('friendships').delete().eq('id', b.dataset.dec); renderFriends(); });
+  $('#frList').innerHTML = friends.length ? friends.map(f => `<div class="fr-row"><div class="av">${esc(initials(f.name))}</div><div class="nm"><b>${esc(f.name)}</b><div class="sub">${myFriendCount(f.id)}</div></div><button class="btn sm" data-unf="${f.fid}">Remove</button></div>`).join('')
+    : `<div class="empty" style="padding:20px"><div>No friends yet. Share your invite link so you can see what they're cooking.</div></div>`;
+  document.querySelectorAll('[data-unf]').forEach(b => b.onclick = async e => {
+    if (b.dataset.sure !== '1') { b.dataset.sure='1'; b.textContent='Tap to confirm'; return; }
+    await sb.from('friendships').delete().eq('id', b.dataset.unf); signals = {}; renderFriends();
+  });
+  // activity: friends' cooks, newest first
+  const ids = friends.map(f=>f.id);
+  const { data: acts } = ids.length ? await sb.from('cooks').select('*').in('user_id', ids).order('cooked_on',{ascending:false}).order('created_at',{ascending:false}).limit(60) : { data: [] };
+  window._acts = acts||[];
+  $('#frActivity').innerHTML = (acts||[]).length ? acts.map((a,i) => { const f = friends.find(x=>x.id===a.user_id);
+    return `<div class="act"><div class="thumb">${a.image_url?img(a.image_url):icon(a.method)}</div><div style="flex:1;min-width:0">
+      <div class="who"><b>${esc(f?.name||'A friend')}</b> made · ${new Date(a.cooked_on+'T12:00').toLocaleDateString(undefined,{month:'short',day:'numeric'})}</div>
+      <div class="ttl">${esc(a.title)}</div>${a.rating?`<div class="mini-stars">${stars(a.rating)}</div>`:''}${a.note?`<div class="note">"${esc(a.note)}"</div>`:''}
+      <div class="actions" style="margin-top:8px"><button class="btn sm pri" data-aday="${i}">+ Day</button>${a.recipe?`<button class="btn sm" data-aview="${i}">Recipe</button>`:''}</div></div></div>`; }).join('')
+    : `<div class="empty" style="padding:20px"><div>${friends.length ? 'When friends tap "I made this", their dinners and ratings show up here.' : 'Add friends to see what they cook and how they rated it.'}</div></div>`;
+  const asRecipe = a => ({ ...(a.recipe||{}), title:a.title, method:a.method, image_url:a.image_url, source_url:a.source_url });
+  document.querySelectorAll('[data-aday]').forEach(b => b.onclick = () => pickDay(asRecipe(window._acts[b.dataset.aday])));
+  document.querySelectorAll('[data-aview]').forEach(b => b.onclick = () => openRecipe(asRecipe(window._acts[b.dataset.aview]), { unsaved:true }));
+}
+function myFriendCount(fid){ const n = (window._acts||[]).filter(a=>a.user_id===fid).length; return n ? `${n} dinner${n>1?'s':''} logged` : 'Friend'; }
+$('#inviteBtn').onclick = async () => {
+  if (!me) await loadSocial();
+  const link = `${location.origin}/?invite=${me.friend_code}`;
+  const text = `Add me on Fire & Fork so we can see what each other is cooking: ${link}`;
+  try { if (navigator.share) await navigator.share({ title:'Fire & Fork', text, url:link }); else { await navigator.clipboard.writeText(link); toast('Invite link copied'); } } catch {}
+};
+$('#frAdd').onclick = async () => {
+  const email = $('#frEmail').value.trim(); if (!email) return;
+  const { data, error } = await sb.rpc('request_friend', { p_email: email });
+  if (error) return toast(error.message);
+  toast({ requested:'Request sent', accepted:"You're now friends", not_found:"No Fire & Fork account with that email. Send them your invite link instead.", self:"That's you", pending:'Already requested' }[data] || 'Done');
+  $('#frEmail').value=''; renderFriends();
+};
+let pendingInvite = (() => { const c = new URLSearchParams(location.search).get('invite'); if (c) history.replaceState(null,'',location.pathname); return c; })();
+async function handleInvite(){
+  if (!pendingInvite || !user) return;
+  const code = pendingInvite; pendingInvite = null;
+  const { data } = await sb.rpc('accept_invite', { p_code: code });
+  if (data === 'accepted') { await loadSocial(); toast("You're now friends"); showTab('friends'); renderFriends(); }
+  else if (data === 'not_found') toast('That invite link is no longer valid');
 }
 
 /* ---------- shopping list ---------- */
