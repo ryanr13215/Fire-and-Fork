@@ -14,6 +14,8 @@ const METHOD_LABEL: Record<string, string> = {
   grill: "outdoor grill (gas or charcoal)",
   oven: "oven (bake / roast / broil / sheet pan)",
   stovetop: "stovetop (skillet, pot, wok)",
+  slowcooker: "slow cooker / Crock-Pot (set-it-and-forget-it dinners)",
+  cottage: "any cooking method, as long as cottage cheese is a star ingredient (the viral cottage cheese trend: blended cottage cheese pasta sauces, cottage cheese flatbreads and wraps, high-protein bakes, bowls and casseroles). Every recipe MUST use cottage cheese as a main ingredient",
   any: "any cooking method",
 };
 
@@ -21,7 +23,7 @@ const RECIPE_SCHEMA = `Each recipe object:
 {
   "title": string,
   "description": string (1 sentence),
-  "method": one of "blackstone","smoker","grill","oven","stovetop","other",
+  "method": one of "blackstone","smoker","grill","oven","stovetop","slowcooker","other",
   "source_url": string (the exact URL of a real page you saw in search results — prefer the full written recipe page; never guess or construct a URL; "" if none),
   "source_platform": one of "TikTok","Instagram","YouTube","Reddit","Pinterest","Web",
   "why_viral": string (short popularity proof the source shows, e.g. "4.2M views", "18k upvotes", "52k saves"; "" if the source shows none),
@@ -175,6 +177,8 @@ const SUBS: Record<string, string[]> = {
   grill: ["grilling", "BBQ", "webergrills"],
   oven: ["recipes", "Cooking", "EatCheapAndHealthy"],
   stovetop: ["castiron", "recipes", "Cooking"],
+  slowcooker: ["slowcooking", "crockpot"],
+  cottage: ["HighProteinFoods", "fitmeals", "EatCheapAndHealthy"],
 };
 const AS = "https://arctic-shift.photon-reddit.com/api";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -224,6 +228,8 @@ const YT_QUERIES: Record<string, string[]> = {
   grill: ["grill dinner recipe", "grilling recipe"],
   oven: ["sheet pan dinner", "oven baked dinner recipe"],
   stovetop: ["skillet dinner recipe", "one pan dinner recipe"],
+  slowcooker: ["crockpot dinner recipe", "slow cooker dinner recipe"],
+  cottage: ["cottage cheese recipe", "cottage cheese dinner"],
 };
 async function youtubeCandidates(method: string, exclude: Set<string>) {
   if (!YT_KEY) return [];
@@ -351,7 +357,7 @@ Deno.serve(async (req) => {
       const results = (await Promise.all([...activeLanes.map(runLane), redditLane(), youtubeLane()])).flat();
       const seen = new Set(exclude.map((t) => t.toLowerCase()));
       const unique = results.filter((r) => r?.title && !seen.has(r.title.toLowerCase()) && seen.add(r.title.toLowerCase()))
-        .map((r) => ({ ...r, method: METHOD_LABEL[r.method] ? r.method : method }));
+        .map((r) => ({ ...r, method: method === "cottage" ? "cottage" : (METHOD_LABEL[r.method] && r.method !== "cottage" ? r.method : method) }));
       if (!unique.length) throw new Error(laneErr || "No new recipes came back. Try again.");
       return await enrich(unique);
     };

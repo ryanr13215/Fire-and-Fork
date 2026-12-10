@@ -67,6 +67,16 @@ nav.tabs button.on{color:var(--ember)}
 @media (max-width:360px){.m-btn{font-size:10px}.m-btn svg{width:26px;height:26px}.methods{gap:5px}}
 .m-btn.on{border-color:var(--ember);background:#3a2016;color:var(--tx)}
 .m-btn.on svg{color:var(--ember)}
+:root{--cottage:#8fcbef}
+svg.cc{color:var(--cottage)!important}
+.m-btn.cottage{border-color:#2f4b5c;background:#142430;color:#cfe8f7}
+.m-btn.cottage.on{border-color:var(--cottage);background:#1d3a4c;color:#fff}
+.cc-banner{width:100%;display:flex;align-items:center;gap:12px;padding:11px 14px;margin:-4px 0 14px;border-radius:14px;border:1.5px solid #2f4b5c;background:linear-gradient(120deg,#142430,#1b3242);color:#dcefff;text-align:left;font-size:15px;font-weight:700}
+.cc-banner svg{width:32px;height:32px;flex:none}
+.cc-banner small{display:block;font-weight:500;font-size:12px;color:#9fc3da;margin-top:1px}
+.cc-banner .tagv{margin-left:auto;font-size:10.5px;font-weight:800;letter-spacing:.06em;padding:4px 8px;border-radius:99px;background:var(--cottage);color:#0d2230}
+.cc-banner.on{border-color:var(--cottage);background:linear-gradient(120deg,#1d3a4c,#24506a);box-shadow:0 0 0 3px rgba(143,203,239,.18)}
+.chip.cc{background:#1d3a4c;color:#cfe8f7;border-color:#2f4b5c}
 
 /* cards */
 .card{background:var(--bg2);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px}
@@ -76,6 +86,7 @@ nav.tabs button.on{color:var(--ember)}
 .r-card h3{font-size:17px;font-weight:700;line-height:1.2}
 .r-card .desc{color:var(--tx2);font-size:13.5px;margin-top:4px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip svg{vertical-align:-2px;margin-right:2px}
 .chip{font-size:11.5px;padding:3px 8px;border-radius:999px;background:var(--bg3);color:var(--tx2);border:1px solid var(--line)}
 .chip.hot{background:#3d1d0f;color:var(--ember2);border-color:#5a2a14}
 .chip.tt{background:#14262b;color:#6fe3f0;border-color:#1f4048}
@@ -218,6 +229,8 @@ ol.steps li::before{content:counter(s);flex:none;width:26px;height:26px;border-r
     <symbol id="i-grill" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13h24a12 12 0 0 1-24 0z"/><path d="M8 13l2-3M16 13V9M24 13l-2-3"/><path d="M11 24l-3 5M21 24l3 5M16 25v4"/></symbol>
     <symbol id="i-oven" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="24" height="24" rx="3"/><path d="M4 10h24"/><circle cx="9" cy="7" r=".8" fill="currentColor"/><circle cx="13" cy="7" r=".8" fill="currentColor"/><rect x="8" y="14" width="16" height="10" rx="1.5"/><path d="M12 18h8"/></symbol>
     <symbol id="i-stovetop" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15h18v6a5 5 0 0 1-5 5h-8a5 5 0 0 1-5-5z"/><path d="M23 17h5"/><path d="M10 11c0-1.5 1.5-1.5 1.5-3M16 11c0-1.5 1.5-1.5 1.5-3"/><path d="M8 29h12"/></symbol>
+    <symbol id="i-slowcooker" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 14h22v8a6 6 0 0 1-6 6H11a6 6 0 0 1-6-6z"/><path d="M7 14c0-4 4-6 9-6s9 2 9 6"/><path d="M14 8V6h4v2"/><path d="M2 17h3M27 17h3"/><circle cx="16" cy="21" r="2"/></symbol>
+    <symbol id="i-cottage" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h22l-2.5 14a2 2 0 0 1-2 1.7H9.5a2 2 0 0 1-2-1.7z"/><path d="M4 9h24v3H4z"/><circle cx="12" cy="18" r="1.6"/><circle cx="18" cy="17" r="1.6"/><circle cx="15" cy="22" r="1.6"/><circle cx="20.5" cy="21.5" r="1.3"/></symbol>
     <symbol id="i-other" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4v10a3 3 0 0 0 6 0V4M13 4v24"/><path d="M22 28V4c3 2 4 6 4 10h-4"/></symbol>
     <symbol id="i-any" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3c1 5 7 7 7 14a7 7 0 0 1-14 0c0-3 1.5-5 3-6 0 3 1.5 4 3 4-1-4 0-8 1-12z"/></symbol>
     <symbol id="i-cal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
@@ -236,7 +249,7 @@ ol.steps li::before{content:counter(s);flex:none;width:26px;height:26px;border-r
 <!-- AUTH -->
 <section id="auth" class="hidden">
   <div class="logo disp">Fire<span>&</span>Fork</div>
-  <p class="tag">Viral dinners for the Blackstone, smoker, grill, oven and stovetop, planned by the week with the shopping list built for you.</p>
+  <p class="tag">Viral dinners for the Blackstone, smoker, grill, oven, stovetop and slow cooker, plus the cottage cheese craze, planned by the week with the shopping list built for you.</p>
   <form id="authForm">
     <input id="uname" class="hidden" placeholder="Username (shown to friends)" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="20">
     <input id="email" type="email" placeholder="Email" autocomplete="email" required>
@@ -273,7 +286,7 @@ ol.steps li::before{content:counter(s);flex:none;width:26px;height:26px;border-r
       <div class="sec-h"><h2>Discover</h2><span class="muted">Trending now</span></div>
       <div class="seg"><button class="on" data-seg="viral">Viral recipes</button><button data-seg="import">Import a link</button></div>
       <div id="discViral">
-        <div class="methods" id="discMethods" style="--cols:5"></div>
+        <div class="methods" id="discMethods" style="--cols:6"></div><div id="ccBanner"></div>
         <div class="pill-row"><input id="mood" type="search" placeholder="Search these recipes: chicken, tacos, ribs…"></div>
         <div id="discOut"><div class="empty"><svg><use href="#i-fire"/></svg><div>Tap a cooker to see what's trending on TikTok, Instagram, Pinterest and the big recipe sites.</div></div></div>
       </div>
@@ -289,7 +302,7 @@ ol.steps li::before{content:counter(s);flex:none;width:26px;height:26px;border-r
     <!-- RECIPES -->
     <section class="view" id="v-rec">
       <div class="sec-h"><h2>Recipe box</h2><span class="muted" id="recCount"></span></div>
-      <div class="methods" id="recMethods"></div>
+      <div class="methods" id="recMethods" style="--cols:4"></div>
       <input class="search" id="recSearch" placeholder="Search your recipes">
       <div id="recList"></div>
     </section>
@@ -344,12 +357,13 @@ const SB_KEY = 'sb_publishable_n3jNEztKetVgdDIBND06UA_60Y4NaoE';
 const sb = createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
 const METHODS = [
-  ['blackstone','Blackstone'],['smoker','Smoker'],['grill','Grill'],['oven','Oven'],['stovetop','Stovetop']
+  ['blackstone','Blackstone'],['smoker','Smoker'],['grill','Grill'],['oven','Oven'],['stovetop','Stovetop'],['slowcooker','Slow Cooker'],['cottage','Cottage Cheese']
 ];
+const COOKERS = METHODS.filter(m => m[0] !== 'cottage');
 const AISLES = ['Produce','Meat & Seafood','Dairy & Eggs','Bakery','Pantry','Spices & Seasonings','Condiments & Sauces','Frozen','Other'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const icon = (m, size=26) => `<svg width="${size}" height="${size}"><use href="#i-${m==='any'?'any':METHODS.some(x=>x[0]===m)?m:'other'}"/></svg>`;
+const icon = (m, size=26) => `<svg width="${size}" height="${size}"${m==='cottage'?' class="cc"':''}><use href="#i-${m==='any'?'any':METHODS.some(x=>x[0]===m)?m:'other'}"/></svg>`;
 const mLabel = m => (METHODS.find(x=>x[0]===m)||[,'Other'])[1];
 
 let user = null, recipes = [], plan = [], list = [];
@@ -517,7 +531,7 @@ function pickRecipeFor(date){
     const rs = recipes.filter(r => f==='all' || r.method===f);
     openSheet(`<h2>${d.toLocaleDateString(undefined,{weekday:'long'})} dinner</h2>
       <p class="muted" style="margin:4px 0 14px">Pick from your recipe box</p>
-      <div class="methods" id="pkM">${methodBtns(f,true)}</div>
+      <div class="methods" id="pkM" style="--cols:4">${methodBtns(f,true)}</div>
       ${rs.map(r => `<button class="card r-card" style="width:100%;text-align:left" data-pick="${r.id}"><div class="row1"><div class="mi">${icon(r.method)}</div><div><h3>${esc(r.title)}</h3><div class="muted">${mLabel(r.method)}${r.total_time?` · ${esc(r.total_time)}`:''}</div></div></div></button>`).join('') || '<div class="empty">Nothing saved for this cooker yet.</div>'}`);
     $('#pkM').querySelectorAll('.m-btn').forEach(b => b.onclick = () => draw(b.dataset.m));
     document.querySelectorAll('[data-pick]').forEach(b => b.onclick = async () => { await setDinner(date, b.dataset.pick); closeSheet(); });
@@ -559,12 +573,13 @@ $('#toList').onclick = async () => { await buildList(iso(weekStart), true); show
 /* ---------- discover ---------- */
 function methodBtns(active, withAll=false, allLabel='All'){
   const all = withAll ? [['all',allLabel]] : [['any','Any']];
-  return all.concat(METHODS).map(([k,l]) => `<button class="m-btn ${active===k?'on':''}" data-m="${k}">${icon(k==='all'?'any':k)}${l}</button>`).join('');
+  return all.concat(METHODS).map(([k,l]) => `<button class="m-btn ${k==='cottage'?'cottage ':''}${active===k?'on':''}" data-m="${k}">${icon(k==='all'?'any':k)}${{slowcooker:'Slow Cook',cottage:'Cottage'}[k]||l}</button>`).join('');
 }
 const discCache = {};   // recipes already shown per cooker this session
 function drawDiscMethods(){
-  $('#discMethods').innerHTML = METHODS.map(([k,l]) => `<button class="m-btn ${discMethod===k?'on':''}" data-m="${k}">${icon(k)}${l}</button>`).join('');
-  $('#discMethods').querySelectorAll('.m-btn').forEach(b => b.onclick = () => { discMethod = b.dataset.m; srcFilter='All'; $('#mood').value=''; drawDiscMethods(); showMethod(); });
+  $('#discMethods').innerHTML = COOKERS.map(([k,l]) => `<button class="m-btn ${discMethod===k?'on':''}" data-m="${k}">${icon(k)}${k==='slowcooker'?'Slow Cook':l}</button>`).join('');
+  $('#ccBanner').innerHTML = `<button class="cc-banner ${discMethod==='cottage'?'on':''}" data-m="cottage">${icon('cottage')}<div>Cottage Cheese<small>The viral high-protein dinners, any cooker</small></div><span class="tagv">VIRAL</span></button>`;
+  document.querySelectorAll('#discMethods .m-btn, #ccBanner .cc-banner').forEach(b => b.onclick = () => { discMethod = b.dataset.m; srcFilter='All'; $('#mood').value=''; drawDiscMethods(); showMethod(); });
 }
 function showMethod(){
   if (discCache[discMethod]) { found = discCache[discMethod]; drawFound($('#discOut')); return; }
@@ -687,7 +702,7 @@ function recipeCard(r, i, isFound){
     ${r.image_url ? `<div class="photo" data-open-card="${i}">${img(r.image_url)}<span class="badge">${icon(r.method,22)}</span></div>` : ''}
     <div class="row1" data-open-card="${i}">${r.image_url ? '' : `<div class="mi">${icon(r.method)}</div>`}<div style="flex:1;min-width:0">
       <h3>${esc(r.title)}</h3><div class="desc">${esc(r.description||'')}</div>
-      <div class="chips">${r.added_at && Date.now()-new Date(r.added_at) < 7*864e5 ? '<span class="chip new">New</span>' : ''}${viral(r)?`<span class="chip hot">🔥 ${esc(viral(r))}</span>`:''}${platChip(r.source_platform)}${r.total_time?`<span class="chip">${esc(r.total_time)}</span>`:''}<span class="chip">${(r.ingredients||[]).length} ingredients</span></div>
+      <div class="chips">${r.method==='cottage'?`<span class="chip cc">${icon('cottage',13)} Cottage cheese</span>`:''}${r.added_at && Date.now()-new Date(r.added_at) < 7*864e5 ? '<span class="chip new">New</span>' : ''}${viral(r)?`<span class="chip hot">🔥 ${esc(viral(r))}</span>`:''}${platChip(r.source_platform)}${r.total_time?`<span class="chip">${esc(r.total_time)}</span>`:''}<span class="chip">${(r.ingredients||[]).length} ingredients</span></div>
     </div></div>
     <div class="social" data-key="${esc(recipeKey(r))}"></div>
     <div class="actions">
@@ -743,7 +758,7 @@ async function fillAmounts(r){
 }
 async function saveRecipe(r){
   const row = {
-    user_id:user.id, title:r.title, description:r.description, method:['blackstone','smoker','grill','oven','stovetop'].includes(r.method)?r.method:'other',
+    user_id:user.id, title:r.title, description:r.description, method:METHODS.some(m=>m[0]===r.method)?r.method:'other',
     source_url:r.source_url||null, source_platform:r.source_platform||null, why_viral:r.why_viral||null,
     servings:parseInt(r.servings)||4, total_time:r.total_time||null, image_url:r.image_url||null, ingredients:r.ingredients||[], steps:r.steps||[]
   };
