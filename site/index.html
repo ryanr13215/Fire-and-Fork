@@ -267,6 +267,7 @@ ol.steps li::before{content:counter(s);flex:none;width:26px;height:26px;border-r
     <div class="err" id="authErr"></div>
     <button class="btn pri" id="authBtn" type="submit">Sign in</button>
     <button class="link" type="button" id="authToggle">New here? Create an account</button>
+    <button class="link" type="button" id="forgotBtn" style="opacity:.75">Forgot password?</button>
   </form>
 </section>
 
@@ -460,7 +461,22 @@ $('#acctBtn').onclick = () => openSheet(`
   <div style="height:14px"></div>
   <button class="btn" style="width:100%" id="soBtn">Sign out</button>`) || ($('#soBtn').onclick = async () => { await sb.auth.signOut(); closeSheet(); });
 
+$('#forgotBtn').onclick = async () => {
+  const email = $('#email').value.trim();
+  if (!email) { $('#authErr').style.color=''; $('#authErr').textContent = 'Type your email above, then tap Forgot password.'; return; }
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin });
+  $('#authErr').style.color = error ? '' : 'var(--sage)';
+  $('#authErr').textContent = error ? error.message : 'Check your email for a link to set a new password.';
+};
+function newPasswordSheet(){
+  openSheet(`<h2 style="font-size:20px">Set a new password</h2><p class="muted" style="margin:4px 0 12px">6+ characters. You'll stay signed in.</p>
+    <input id="npIn" type="password" autocomplete="new-password" minlength="6" placeholder="New password"><button class="btn pri" id="npSave" style="width:100%;margin-top:12px">Save password</button>`);
+  $('#npSave').onclick = async () => { const v = $('#npIn').value; if (v.length < 6) return toast('Use at least 6 characters');
+    const { error } = await sb.auth.updateUser({ password: v }); if (error) return toast(error.message);
+    closeSheet(); toast('Password updated'); };
+}
 sb.auth.onAuthStateChange((_ev, session) => {
+  if (_ev === 'PASSWORD_RECOVERY') setTimeout(newPasswordSheet, 400);
   const u = session?.user || null;
   if (u?.id === user?.id) return;
   user = u;
