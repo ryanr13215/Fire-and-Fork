@@ -119,13 +119,16 @@ function platformOf(url: string, fallback = "Web") {
 async function enrich(recipes: any[]) {
   return await Promise.all(recipes.map(async (r) => {
     let image: string | null = r._img ?? null, dead = false;
-    delete r._img;
+    const verified = !!r._skipCheck;
+    delete r._img; delete r._skipCheck;
     const yt = (r.source_url ?? "").match(/(?:youtube\.com\/(?:shorts\/|watch\?v=|embed\/)|youtu\.be\/)([\w-]{11})/);
     if (r.source_url && /tiktok\.com/.test(r.source_url)) {
       // keep only TikTok links that resolve to a real video; its thumbnail becomes the photo
       const o = await fetch(`https://www.tiktok.com/oembed?url=${encodeURIComponent(r.source_url)}`).then((x) => x.ok ? x.json() : null).catch(() => null);
       if (!o) r.source_url = "";
       else image = o.thumbnail_url ?? (await readVideo(r.source_url, true))?.thumbnail ?? null;
+    } else if (yt && verified) {
+      image = image ?? `https://i.ytimg.com/vi/${yt[1]}/hqdefault.jpg`;
     } else if (yt) {
       const thumb = `https://i.ytimg.com/vi/${yt[1]}/hqdefault.jpg`;
       const ok = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(r.source_url)}&format=json`).then((x) => x.ok).catch(() => false);
@@ -204,14 +207,42 @@ async function redditCandidates(method: string, exclude: Set<string>) {
   }
   const good = posts
     .filter((p) => !p.over_18 && p.score >= 15 && !/\?\s*$/.test(p.title) && redditImage(p) && !exclude.has((p.title ?? "").toLowerCase()))
-    .sort((a, b) => b.score - a.score).slice(0, 10);
+    .sort((a, b) => b.score - a.score).slice(0, 8);
   for (const p of good) {
     const c = await asGet(`${AS}/comments/search?link_id=${p.id}&author=${encodeURIComponent(p.author)}&limit=8&fields=body,score`);
     p._op = (c ?? []).map((x: any) => x.body).join("\n---\n").slice(0, 1500);
-    await sleep(700);
+    await sleep(400);
   }
   return good;
 }
+
+// ---- YouTube Data API: most-viewed cooking Shorts of the last 2 weeks ----
+const YT_KEY = (() => { for (const n of ["YOUTUBE_API_KEY", "Youtube_API_Key", "youtube_api_key"]) { const v = Deno.env.get(n); if (v && v.trim()) return v.trim(); } return ""; })();
+const YT_QUERIES: Record<string, string[]> = {
+  blackstone: ["blackstone dinner recipe", "griddle dinner recipe"],
+  smoker: ["smoker recipe", "pellet grill dinner"],
+  grill: ["grill dinner recipe", "grilling recipe"],
+  oven: ["sheet pan dinner", "oven baked dinner recipe"],
+  stovetop: ["skillet dinner recipe", "one pan dinner recipe"],
+};
+async function youtubeCandidates(method: string, exclude: Set<string>) {
+  if (!YT_KEY) return [];
+  const after = new Date(Date.now() - 14 * 864e5).toISOString();
+  const ids = new Set<string>();
+  for (const q of YT_QUERIES[method] ?? []) {
+    const r = await fetch(`https://www.googleapis.com/youtube/v3/search?part=id&type=video&videoDuration=short&order=viewCount&publishedAfter=${after}&maxResults=15&regionCode=US&relevanceLanguage=en&q=${encodeURIComponent(q)}&key=${YT_KEY}`);
+    if (!r.ok) continue;
+    for (const it of (await r.json()).items ?? []) ids.add(it.id.videoId);
+  }
+  if (!ids.size) return [];
+  const v = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id=${[...ids].join(",")}&key=${YT_KEY}`);
+  if (!v.ok) return [];
+  return ((await v.json()).items ?? [])
+    .map((i: any) => ({ id: i.id, title: i.snippet.title, channel: i.snippet.channelTitle, desc: (i.snippet.description ?? "").slice(0, 1500), views: +(i.statistics.viewCount ?? 0), thumb: i.snippet.thumbnails?.high?.url ?? i.snippet.thumbnails?.medium?.url ?? `https://i.ytimg.com/vi/${i.id}/hqdefault.jpg` }))
+    .filter((c: any) => !exclude.has(c.title.toLowerCase()))
+    .sort((a: any, b: any) => b.views - a.views).slice(0, 20);
+}
+const fmtViews = (n: number) => n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M views` : n >= 1e3 ? `${Math.round(n / 1e3)}K views` : `${n} views`;
 
 async function storeImage(bytes: Uint8Array, type = "image/jpeg"): Promise<string | null> {
   if (!SB_URL || !SB_SERVICE) return null;
@@ -301,7 +332,23 @@ Deno.serve(async (req) => {
           });
         } catch (e) { laneErr = laneErr || (e as Error).message; return []; }
       };
-      const results = (await Promise.all([...lanes.map(runLane), redditLane()])).flat();
+      const youtubeLane = async () => {
+        if (!YT_KEY) return [];
+        try {
+          const cands = await youtubeCandidates(method, new Set(exclude.map((t) => t.toLowerCase())));
+          if (!cands.length) return [];
+          const listing = cands.map((c: any, i: number) => `#${i} ${c.views} views \u2014 "${c.title}" by ${c.channel}\nDescription: ${c.desc || "(none)"}`).join("\n\n");
+          const system = `You turn popular YouTube cooking Shorts into recipes. Only use videos that are clearly a specific dinner dish cooked on: ${METHOD_LABEL[method]}${extra ? `, matching: ${extra}` : ""}. Skip breakfast, desserts, snacks, vague titles and non-food videos. Use the description's recipe when it has one; otherwise write the standard ingredients and steps for the named dish. Return ONLY JSON inside <json></json> tags: an array of up to 5 recipe objects, each with an extra "video_index" (the # number). Leave source_url, source_platform and why_viral as "".\n${RECIPE_SCHEMA}`;
+          const out = await parseOrRepair(key, await callClaude(key, system, listing, []));
+          return (Array.isArray(out) ? out : [out]).filter((r) => cands[r?.video_index]).map((r) => {
+            const c = cands[r.video_index];
+            delete r.video_index;
+            return { ...r, source_url: `https://www.youtube.com/shorts/${c.id}`, source_platform: "YouTube", why_viral: fmtViews(c.views), _img: c.thumb, _skipCheck: true };
+          });
+        } catch (e) { laneErr = laneErr || (e as Error).message; return []; }
+      };
+      const activeLanes = YT_KEY ? lanes.filter((l) => !l.startsWith("SOURCE: YouTube")) : lanes;
+      const results = (await Promise.all([...activeLanes.map(runLane), redditLane(), youtubeLane()])).flat();
       const seen = new Set(exclude.map((t) => t.toLowerCase()));
       const unique = results.filter((r) => r?.title && !seen.has(r.title.toLowerCase()) && seen.add(r.title.toLowerCase()))
         .map((r) => ({ ...r, method: METHOD_LABEL[r.method] ? r.method : method }));
