@@ -630,7 +630,6 @@ async function fillAmounts(r){
   return r;
 }
 async function saveRecipe(r){
-  await fillAmounts(r);
   const row = {
     user_id:user.id, title:r.title, description:r.description, method:['blackstone','smoker','grill','oven','stovetop'].includes(r.method)?r.method:'other',
     source_url:r.source_url||null, source_platform:r.source_platform||null, why_viral:r.why_viral||null,
@@ -656,8 +655,7 @@ function openRecipe(r, opts={}){
     <h3>Add to ${iso(mondayOf(new Date()))===iso(weekStart)?'this week':'week of '+fmtMD(weekStart)}</h3>
     <div class="daypick" id="dp">${days}</div>
     <h3>Ingredients</h3>
-    ${(r.ingredients||[]).some(g=>g.missing||g.qty==null) ? `<p class="miss" style="margin:-2px 0 6px">Amounts marked "amount?" weren't given in the original. Check the video or use your judgment.</p>` : ''}
-    ${(r.ingredients||[]).map(g => `<div class="ing ${g.missing||g.qty==null?'missing':''}"><span class="q">${g.missing||g.qty==null ? 'amount?' : `${fmtQty(g.qty)} ${esc(g.unit||'')}`}</span><span>${esc(g.item)}${g.prep?`<span class="p">, ${esc(g.prep)}</span>`:''}</span></div>`).join('')}
+    ${(r.ingredients||[]).map(g => `<div class="ing"><span class="q" style="min-width:14px">•</span><span>${esc(g.item)}${g.prep?`<span class="p">, ${esc(g.prep)}</span>`:''}</span></div>`).join('')}
     <h3>Steps</h3>
     <ol class="steps">${(r.steps||[]).map(s=>`<li><span>${esc(s)}</span></li>`).join('')}</ol>
     <div class="actions" style="margin-top:18px">
@@ -710,7 +708,7 @@ function aggregate(){
       if (VOL[u]) { fam='vol'; base = g.qty!=null ? g.qty*VOL[u] : null; }
       else if (WT[u]) { fam='wt'; base = g.qty!=null ? g.qty*WT[u] : null; }
       else fam = 'u:' + u;
-      const key = item + '|' + fam;
+      const key = item;
       const cur = map.get(key) || { item, fam, unitRaw:u, sum:0, hasQty:false, aisle:g.aisle||'Other', recipes:new Set() };
       if (base!=null && !isNaN(base) && !g.missing) { cur.sum += base*scale; cur.hasQty = true; } else cur.missing = true;
       cur.recipes.add(r.title);
@@ -748,7 +746,7 @@ function renderList(){
     xs.sort((p,q)=>p.checked-q.checked || p.item.localeCompare(q.item)).map(i => `<div class="li ${i.checked?'done':''}" data-id="${i.id}">
       <span class="cb">${i.checked?'<svg width="14" height="14"><use href="#i-check"/></svg>':''}</span>
       <span class="nm">${esc(i.item)}${i.for_recipes?`<span class="for">${esc(i.for_recipes)}</span>`:''}</span>
-      <span class="q">${i.qty==null && !i.manual ? '<span class="miss">amount?</span>' : `${fmtQty(i.qty)} ${esc(i.unit||'')}`}</span>
+
       ${i.manual?`<button class="x" data-x="${i.id}">✕</button>`:''}
     </div>`).join('')}</div>`).join('');
   $('#listOut').querySelectorAll('.li').forEach(el => el.onclick = async e => {
@@ -778,7 +776,7 @@ $('#clearDone').onclick = async () => {
 $('#shareList').onclick = async () => {
   const items = list.filter(i=>!i.checked);
   if (!items.length) return toast('List is empty');
-  const txt = `Shopping list (${fmtMD(weekStart)})\n` + AISLES.map(a => { const xs = items.filter(i=>(i.aisle||'Other')===a); return xs.length ? `\n${a.toUpperCase()}\n` + xs.map(i=>`• ${i.item}${i.qty!=null?` (${fmtQty(i.qty)} ${i.unit||''})`.replace(' )',')'):''}`).join('\n') : ''; }).join('');
+  const txt = `Shopping list (${fmtMD(weekStart)})\n` + AISLES.map(a => { const xs = items.filter(i=>(i.aisle||'Other')===a); return xs.length ? `\n${a.toUpperCase()}\n` + xs.map(i=>`• ${i.item}`).join('\n') : ''; }).join('');
   try { if (navigator.share) await navigator.share({ title:'Shopping list', text:txt }); else { await navigator.clipboard.writeText(txt); toast('Copied to clipboard'); } } catch {}
 };
 
