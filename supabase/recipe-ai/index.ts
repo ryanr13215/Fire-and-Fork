@@ -118,7 +118,8 @@ function platformOf(url: string, fallback = "Web") {
 
 async function enrich(recipes: any[]) {
   return await Promise.all(recipes.map(async (r) => {
-    let image: string | null = null, dead = false;
+    let image: string | null = r._img ?? null, dead = false;
+    delete r._img;
     const yt = (r.source_url ?? "").match(/(?:youtube\.com\/(?:shorts\/|watch\?v=|embed\/)|youtu\.be\/)([\w-]{11})/);
     if (r.source_url && /tiktok\.com/.test(r.source_url)) {
       // keep only TikTok links that resolve to a real video; its thumbnail becomes the photo
@@ -129,7 +130,7 @@ async function enrich(recipes: any[]) {
       const thumb = `https://i.ytimg.com/vi/${yt[1]}/hqdefault.jpg`;
       const ok = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(r.source_url)}&format=json`).then((x) => x.ok).catch(() => false);
       if (!ok) r.source_url = ""; else image = thumb;
-    } else {
+    } else if (!image) {
       ({ image, dead } = await pageImage(r.source_url));
     }
     if (dead) r.source_url = "";
@@ -162,6 +163,54 @@ async function feedAdd(method: string, recipes: unknown[]): Promise<number> {
 async function cronKey(): Promise<string> {
   const r = await fetch(`${SB_URL}/rest/v1/app_config?key=eq.cron_key&select=value`, { headers: SVC() });
   return r.ok ? ((await r.json())?.[0]?.value ?? "") : "";
+}
+
+// ---- Reddit via Arctic Shift (free community mirror of Reddit, no key; Reddit's own API is closed to new apps) ----
+const SUBS: Record<string, string[]> = {
+  blackstone: ["blackstonegriddle", "Griddling"],
+  smoker: ["smoking", "Traeger", "pelletgrills"],
+  grill: ["grilling", "BBQ", "webergrills"],
+  oven: ["recipes", "Cooking", "EatCheapAndHealthy"],
+  stovetop: ["castiron", "recipes", "Cooking"],
+};
+const AS = "https://arctic-shift.photon-reddit.com/api";
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function asGet(url: string) {
+  for (let i = 0; i < 3; i++) {
+    try {
+      const r = await fetch(url, { headers: { "user-agent": "fire-and-fork/1.0 (personal meal planner)" } });
+      if (r.status === 422 || r.status === 429) { await sleep(2500); continue; }
+      if (!r.ok) return null;
+      return (await r.json())?.data ?? null;
+    } catch { await sleep(1500); }
+  }
+  return null;
+}
+function redditImage(p: any): string | null {
+  const mm = p.media_metadata ? (Object.values(p.media_metadata)[0] as any) : null;
+  const g = mm?.s?.u ?? null;
+  if (g) return g.replace(/&amp;/g, "&");
+  if (/i\.redd\.it|i\.imgur\.com/.test(p.url ?? "")) return p.url;
+  const pv = p.preview?.images?.[0]?.source?.url;
+  return pv ? pv.replace(/&amp;/g, "&") : null;
+}
+async function redditCandidates(method: string, exclude: Set<string>) {
+  const after = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+  const posts: any[] = [];
+  for (const sub of SUBS[method] ?? []) {
+    const d = await asGet(`${AS}/posts/search?subreddit=${sub}&after=${after}&sort=desc&limit=100`);
+    if (d) posts.push(...d);
+    await sleep(1200);
+  }
+  const good = posts
+    .filter((p) => !p.over_18 && p.score >= 15 && !/\?\s*$/.test(p.title) && redditImage(p) && !exclude.has((p.title ?? "").toLowerCase()))
+    .sort((a, b) => b.score - a.score).slice(0, 10);
+  for (const p of good) {
+    const c = await asGet(`${AS}/comments/search?link_id=${p.id}&author=${encodeURIComponent(p.author)}&limit=8&fields=body,score`);
+    p._op = (c ?? []).map((x: any) => x.body).join("\n---\n").slice(0, 1500);
+    await sleep(700);
+  }
+  return good;
 }
 
 async function storeImage(bytes: Uint8Array, type = "image/jpeg"): Promise<string | null> {
@@ -237,7 +286,22 @@ Deno.serve(async (req) => {
         try { const out = await parseOrRepair(key, await callClaude(key, system, user, [webSearch])); return Array.isArray(out) ? out : [out]; }
         catch (e) { laneErr = (e as Error).message; return []; }
       };
-      const results = (await Promise.all(lanes.map(runLane))).flat();
+      const redditLane = async () => {
+        if (extra) return [];
+        try {
+          const cands = await redditCandidates(method, new Set(exclude.map((t) => t.toLowerCase())));
+          if (!cands.length) return [];
+          const listing = cands.map((p, i) => `#${i} r/${p.subreddit} \u2014 ${p.score} upvotes \u2014 "${p.title}"\nPost: ${(p.selftext ?? "").slice(0, 800)}\nPoster's comments: ${p._op || "(none)"}`).join("\n\n");
+          const system = `You turn popular Reddit cooking posts into recipes. Only use posts that show an actual dinner dish cooked on: ${METHOD_LABEL[method]}. Skip questions, equipment, cleaning, and non-dinner posts. Base each recipe on what the poster said they did; fill normal ingredients and steps for that dish where the post is brief. Return ONLY JSON inside <json></json> tags: an array of up to 4 recipe objects, each with an extra "post_index" (the # number). Leave source_url, source_platform and why_viral as "".\n${RECIPE_SCHEMA}`;
+          const out = await parseOrRepair(key, await callClaude(key, system, listing, []));
+          return (Array.isArray(out) ? out : [out]).filter((r) => cands[r?.post_index]).map((r) => {
+            const p = cands[r.post_index];
+            delete r.post_index;
+            return { ...r, source_url: `https://www.reddit.com${p.permalink}`, source_platform: "Reddit", why_viral: `${p.score.toLocaleString()} upvotes on r/${p.subreddit}`, _img: redditImage(p) };
+          });
+        } catch (e) { laneErr = laneErr || (e as Error).message; return []; }
+      };
+      const results = (await Promise.all([...lanes.map(runLane), redditLane()])).flat();
       const seen = new Set(exclude.map((t) => t.toLowerCase()));
       const unique = results.filter((r) => r?.title && !seen.has(r.title.toLowerCase()) && seen.add(r.title.toLowerCase()))
         .map((r) => ({ ...r, method: METHOD_LABEL[r.method] ? r.method : method }));
