@@ -16,6 +16,7 @@ const METHOD_LABEL: Record<string, string> = {
   stovetop: "stovetop (skillet, pot, wok)",
   slowcooker: "slow cooker / Crock-Pot (set-it-and-forget-it dinners)",
   cottage: "any cooking method, as long as cottage cheese is a star ingredient (the viral cottage cheese trend: blended cottage cheese pasta sauces, cottage cheese flatbreads and wraps, high-protein bakes, bowls and casseroles). Every recipe MUST use cottage cheese as a main ingredient",
+  xmas: "any cooking method, as long as it is a Christmas / holiday party appetizer (viral holiday apps: cranberry brie bites, Christmas tree charcuterie and pull-apart breads, festive dips, pinwheels, sliders, stuffed mushrooms, meatballs). Every recipe MUST be a Christmas or holiday appetizer",
   any: "any cooking method",
 };
 
@@ -179,6 +180,7 @@ const SUBS: Record<string, string[]> = {
   stovetop: ["castiron", "recipes", "Cooking"],
   slowcooker: ["slowcooking", "crockpot"],
   cottage: ["HighProteinFoods", "fitmeals", "EatCheapAndHealthy"],
+  xmas: ["Appetizers", "recipes", "Cooking"],
 };
 const AS = "https://arctic-shift.photon-reddit.com/api";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -230,6 +232,7 @@ const YT_QUERIES: Record<string, string[]> = {
   stovetop: ["skillet dinner recipe", "one pan dinner recipe"],
   slowcooker: ["crockpot dinner recipe", "slow cooker dinner recipe"],
   cottage: ["cottage cheese recipe", "cottage cheese dinner"],
+  xmas: ["christmas appetizer", "holiday appetizer recipe"],
 };
 async function youtubeCandidates(method: string, exclude: Set<string>) {
   if (!YT_KEY) return [];
@@ -308,6 +311,7 @@ Deno.serve(async (req) => {
     const webFetch = { type: "web_fetch_20250910", name: "web_fetch", max_uses: 4 };
 
     const search = async (method: string, extra: string, exclude: string[]) => {
+      const kind = method === "xmas" ? "holiday appetizer" : "dinner";
       const avoid = exclude.length ? ` Do NOT include any of these recipes the user already has: ${exclude.slice(0, 80).join("; ")}.` : "";
       const lanes = [
         "SOURCE: TikTok only. Search TikTok cooking videos (site:tiktok.com) with high view counts. source_url must be the exact tiktok.com/@creator/video/... URL shown in results.",
@@ -318,8 +322,8 @@ Deno.serve(async (req) => {
       if (READER_URL) fetch(`${READER_URL}/health`).catch(() => {});
       let laneErr = "";
       const runLane = async (lane: string) => {
-        const system = `You find dinner recipes that are popular right now. Today is ${new Date().toDateString()}. Prefer recipes trending in the last few weeks. Use web search to find real, specific recipes. Only use URLs that appeared in your search results. Return ONLY JSON inside <json></json> tags: an array of 4 recipe objects. If the named source has fewer than 4 good matches, return fewer rather than substituting another source.\n${RECIPE_SCHEMA}`;
-        const user = `${lane}\nFind 4 dinner recipes cooked on: ${METHOD_LABEL[method]}.${extra ? ` The user is in the mood for: ${extra}.` : ""}${avoid} Mix proteins and styles. Include full ingredients and steps for each.`;
+        const system = `You find ${kind} recipes that are popular right now. Today is ${new Date().toDateString()}. Prefer recipes trending in the last few weeks. Use web search to find real, specific recipes. Only use URLs that appeared in your search results. Return ONLY JSON inside <json></json> tags: an array of 4 recipe objects. If the named source has fewer than 4 good matches, return fewer rather than substituting another source.\n${RECIPE_SCHEMA}`;
+        const user = `${lane}\nFind 4 ${kind} recipes cooked on: ${METHOD_LABEL[method]}.${extra ? ` The user is in the mood for: ${extra}.` : ""}${avoid} Mix proteins and styles. Include full ingredients and steps for each.`;
         try { const out = await parseOrRepair(key, await callClaude(key, system, user, [webSearch])); return Array.isArray(out) ? out : [out]; }
         catch (e) { laneErr = (e as Error).message; return []; }
       };
@@ -329,7 +333,7 @@ Deno.serve(async (req) => {
           const cands = await redditCandidates(method, new Set(exclude.map((t) => t.toLowerCase())));
           if (!cands.length) return [];
           const listing = cands.map((p, i) => `#${i} r/${p.subreddit} \u2014 ${p.score} upvotes \u2014 "${p.title}"\nPost: ${(p.selftext ?? "").slice(0, 800)}\nPoster's comments: ${p._op || "(none)"}`).join("\n\n");
-          const system = `You turn popular Reddit cooking posts into recipes. Only use posts that show an actual dinner dish cooked on: ${METHOD_LABEL[method]}. Skip questions, equipment, cleaning, and non-dinner posts. Base each recipe on what the poster said they did; fill normal ingredients and steps for that dish where the post is brief. Return ONLY JSON inside <json></json> tags: an array of up to 4 recipe objects, each with an extra "post_index" (the # number). Leave source_url, source_platform and why_viral as "".\n${RECIPE_SCHEMA}`;
+          const system = `You turn popular Reddit cooking posts into recipes. Only use posts that show an actual ${kind} dish cooked on: ${METHOD_LABEL[method]}. Skip questions, equipment, cleaning, and non-${kind} posts. Base each recipe on what the poster said they did; fill normal ingredients and steps for that dish where the post is brief. Return ONLY JSON inside <json></json> tags: an array of up to 4 recipe objects, each with an extra "post_index" (the # number). Leave source_url, source_platform and why_viral as "".\n${RECIPE_SCHEMA}`;
           const out = await parseOrRepair(key, await callClaude(key, system, listing, []));
           return (Array.isArray(out) ? out : [out]).filter((r) => cands[r?.post_index]).map((r) => {
             const p = cands[r.post_index];
@@ -344,7 +348,7 @@ Deno.serve(async (req) => {
           const cands = await youtubeCandidates(method, new Set(exclude.map((t) => t.toLowerCase())));
           if (!cands.length) return [];
           const listing = cands.map((c: any, i: number) => `#${i} ${c.views} views \u2014 "${c.title}" by ${c.channel}\nDescription: ${c.desc || "(none)"}`).join("\n\n");
-          const system = `You turn popular YouTube cooking Shorts into recipes. Only use videos that are clearly a specific dinner dish cooked on: ${METHOD_LABEL[method]}${extra ? `, matching: ${extra}` : ""}. Skip breakfast, desserts, snacks, vague titles and non-food videos. Use the description's recipe when it has one; otherwise write the standard ingredients and steps for the named dish. Return ONLY JSON inside <json></json> tags: an array of up to 5 recipe objects, each with an extra "video_index" (the # number). Leave source_url, source_platform and why_viral as "".\n${RECIPE_SCHEMA}`;
+          const system = `You turn popular YouTube cooking Shorts into recipes. Only use videos that are clearly a specific ${kind} dish cooked on: ${METHOD_LABEL[method]}${extra ? `, matching: ${extra}` : ""}. Skip ${method === "xmas" ? "cookies, desserts, drinks" : "breakfast, desserts, snacks"}, vague titles and non-food videos. Use the description's recipe when it has one; otherwise write the standard ingredients and steps for the named dish. Return ONLY JSON inside <json></json> tags: an array of up to 5 recipe objects, each with an extra "video_index" (the # number). Leave source_url, source_platform and why_viral as "".\n${RECIPE_SCHEMA}`;
           const out = await parseOrRepair(key, await callClaude(key, system, listing, []));
           return (Array.isArray(out) ? out : [out]).filter((r) => cands[r?.video_index]).map((r) => {
             const c = cands[r.video_index];
@@ -357,7 +361,7 @@ Deno.serve(async (req) => {
       const results = (await Promise.all([...activeLanes.map(runLane), redditLane(), youtubeLane()])).flat();
       const seen = new Set(exclude.map((t) => t.toLowerCase()));
       const unique = results.filter((r) => r?.title && !seen.has(r.title.toLowerCase()) && seen.add(r.title.toLowerCase()))
-        .map((r) => ({ ...r, method: method === "cottage" ? "cottage" : (METHOD_LABEL[r.method] && r.method !== "cottage" ? r.method : method) }));
+        .map((r) => ({ ...r, method: ["cottage", "xmas"].includes(method) ? method : (METHOD_LABEL[r.method] && !["cottage", "xmas"].includes(r.method) ? r.method : method) }));
       if (!unique.length) throw new Error(laneErr || "No new recipes came back. Try again.");
       return await enrich(unique);
     };
