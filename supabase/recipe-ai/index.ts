@@ -23,8 +23,8 @@ const RECIPE_SCHEMA = `Each recipe object:
   "description": string (1 sentence),
   "method": one of "blackstone","smoker","grill","oven","stovetop","other",
   "source_url": string (the exact URL of a real page you saw in search results — prefer the full written recipe page; never guess or construct a URL; "" if none),
-  "source_platform": one of "TikTok","Instagram","Pinterest","YouTube","Reddit","Blog","Other",
-  "why_viral": string (short, e.g. "12M views on TikTok" — only what sources support),
+  "source_platform": one of "TikTok","Instagram","YouTube","Reddit","Pinterest","Web",
+  "why_viral": string (short popularity proof the source shows, e.g. "4.2M views", "18k upvotes", "52k saves"; "" if the source shows none),
   "servings": integer,
   "total_time": string (e.g. "45 min"),
   "ingredients": [ { "qty": number or null (null when the source never gives an amount), "missing": boolean (true when the source never states an amount for this ingredient), "unit": string ("" if none; use lb, oz, cup, tbsp, tsp, clove, can, each, pinch), "item": string (plain grocery name, lowercase, no prep words — "yellow onion" not "diced onion"), "prep": string (e.g. "diced", "" if none), "aisle": one of "Produce","Meat & Seafood","Dairy & Eggs","Bakery","Pantry","Spices & Seasonings","Condiments & Sauces","Frozen","Other" } ],
@@ -106,10 +106,34 @@ async function pageImage(url: string): Promise<{ image: string | null; dead: boo
   } catch { return { image: null, dead: false }; } finally { clearTimeout(t); }
 }
 
+function platformOf(url: string, fallback = "Web") {
+  const h = (() => { try { return new URL(url).hostname; } catch { return ""; } })();
+  if (/tiktok\.com$/.test(h)) return "TikTok";
+  if (/instagram\.com$/.test(h)) return "Instagram";
+  if (/(youtube\.com|youtu\.be)$/.test(h)) return "YouTube";
+  if (/reddit\.com$|redd\.it$/.test(h)) return "Reddit";
+  if (/pinterest\.|pin\.it$/.test(h)) return "Pinterest";
+  return h ? "Web" : fallback;
+}
+
 async function enrich(recipes: any[]) {
   return await Promise.all(recipes.map(async (r) => {
-    const { image, dead } = await pageImage(r.source_url);
+    let image: string | null = null, dead = false;
+    const yt = (r.source_url ?? "").match(/(?:youtube\.com\/(?:shorts\/|watch\?v=|embed\/)|youtu\.be\/)([\w-]{11})/);
+    if (r.source_url && /tiktok\.com/.test(r.source_url)) {
+      // keep only TikTok links that resolve to a real video; its thumbnail becomes the photo
+      const o = await fetch(`https://www.tiktok.com/oembed?url=${encodeURIComponent(r.source_url)}`).then((x) => x.ok ? x.json() : null).catch(() => null);
+      if (!o) r.source_url = "";
+      else image = o.thumbnail_url ?? (await readVideo(r.source_url, true))?.thumbnail ?? null;
+    } else if (yt) {
+      const thumb = `https://i.ytimg.com/vi/${yt[1]}/hqdefault.jpg`;
+      const ok = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(r.source_url)}&format=json`).then((x) => x.ok).catch(() => false);
+      if (!ok) r.source_url = ""; else image = thumb;
+    } else {
+      ({ image, dead } = await pageImage(r.source_url));
+    }
     if (dead) r.source_url = "";
+    r.source_platform = r.source_url ? platformOf(r.source_url) : (r.source_platform || "Web");
     r.image_url = await persistRemote(image);
     return r;
   }));
@@ -169,14 +193,14 @@ function b64ToBytes(b64: string) {
   return out;
 }
 
-async function readVideo(url: string): Promise<any | null> {
+async function readVideo(url: string, infoOnly = false): Promise<any | null> {
   if (!READER_URL || !READER_SECRET) return null;
-  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 90000);
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), infoOnly ? 25000 : 90000);
   try {
     const r = await fetch(`${READER_URL}/read`, {
       method: "POST", signal: ctl.signal,
       headers: { "content-type": "application/json", "x-reader-secret": READER_SECRET },
-      body: JSON.stringify({ url }),
+      body: JSON.stringify({ url, info_only: infoOnly }),
     });
     if (!r.ok) return { error: (await r.json().catch(() => ({})))?.detail ?? `Video reader error ${r.status}` };
     return await r.json();
@@ -200,13 +224,16 @@ Deno.serve(async (req) => {
     const search = async (method: string, extra: string, exclude: string[]) => {
       const avoid = exclude.length ? ` Do NOT include any of these recipes the user already has: ${exclude.slice(0, 80).join("; ")}.` : "";
       const lanes = [
-        "Focus on recipes going viral on TikTok, Instagram Reels and YouTube Shorts. Link the creator's post or their written recipe page.",
-        "Focus on the most-saved recipes on Pinterest and popular food blogs (Allrecipes, Delish, Half Baked Harvest, The Kitchn, blackstoneproducts.com, Traeger, Hey Grill Hey and similar). Link the written recipe page the pin points to.",
+        "SOURCE: TikTok only. Search TikTok cooking videos (site:tiktok.com) with high view counts. source_url must be the exact tiktok.com/@creator/video/... URL shown in results.",
+        "SOURCE: YouTube Shorts only. Search site:youtube.com/shorts for popular recipe Shorts with high view counts. source_url must be the youtube.com/shorts/... URL itself.",
+        "SOURCE: Instagram Reels only. Search site:instagram.com/reel and viral-recipe roundup articles that link specific Reels. source_url must be the instagram.com/reel/... or instagram.com/p/... URL itself. Return fewer than 4 rather than using another site.",
+        "SOURCE: this month's trend roundups and top recipe sites. Use 'viral/trending recipes' lists from TODAY, Delish, Allrecipes, Food & Wine, Tasty and popular cooker-specific sites (Blackstone, Traeger, Hey Grill Hey, Kitchn). Link the original post the list credits when it gives one, otherwise the recipe page.",
       ];
+      if (READER_URL) fetch(`${READER_URL}/health`).catch(() => {});
       let laneErr = "";
       const runLane = async (lane: string) => {
-        const system = `You find dinner recipes that are popular right now. Today is ${new Date().toDateString()}. Prefer recipes trending in the last few weeks. Use web search to find real, specific recipes. Only use URLs that appeared in your search results. Return ONLY JSON inside <json></json> tags: an array of 5 recipe objects.\n${RECIPE_SCHEMA}`;
-        const user = `${lane}\nFind 5 dinner recipes cooked on: ${METHOD_LABEL[method]}.${extra ? ` The user is in the mood for: ${extra}.` : ""}${avoid} Mix proteins and styles. Include full ingredients and steps for each.`;
+        const system = `You find dinner recipes that are popular right now. Today is ${new Date().toDateString()}. Prefer recipes trending in the last few weeks. Use web search to find real, specific recipes. Only use URLs that appeared in your search results. Return ONLY JSON inside <json></json> tags: an array of 4 recipe objects. If the named source has fewer than 4 good matches, return fewer rather than substituting another source.\n${RECIPE_SCHEMA}`;
+        const user = `${lane}\nFind 4 dinner recipes cooked on: ${METHOD_LABEL[method]}.${extra ? ` The user is in the mood for: ${extra}.` : ""}${avoid} Mix proteins and styles. Include full ingredients and steps for each.`;
         try { const out = await parseOrRepair(key, await callClaude(key, system, user, [webSearch])); return Array.isArray(out) ? out : [out]; }
         catch (e) { laneErr = (e as Error).message; return []; }
       };

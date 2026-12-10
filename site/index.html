@@ -87,6 +87,13 @@ nav.tabs button.on{color:var(--ember)}
 .shortcut li{margin:4px 0}
 .chip.new{background:#1d3320;color:var(--sage);border-color:#2c4d30;font-weight:600}
 .feedbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 2px 12px}
+.chip.rd{background:#2e1a10;color:#ff8b4d;border-color:#4d2a17}
+.srcbar{display:flex;gap:6px;overflow-x:auto;margin:0 -16px 12px;padding:0 16px 2px;scrollbar-width:none}
+.srcbar::-webkit-scrollbar{display:none}
+.src{flex:none;padding:7px 12px;border-radius:999px;background:var(--bg2);border:1px solid var(--line);font-size:13px;font-weight:600;color:var(--tx2)}
+.src b{color:var(--tx3);font-weight:600;margin-left:2px}
+.src.on{background:var(--tx);color:var(--char);border-color:var(--tx)}
+.src.on b{color:var(--char)}
 .chip.pin{background:#2e1216;color:#ff6b81;border-color:#4d1d25}
 .photo{position:relative;margin:-14px -14px 12px;aspect-ratio:16/10;overflow:hidden;border-radius:var(--r) var(--r) 0 0;background:var(--bg3)}
 .photo img{width:100%;height:100%;object-fit:cover;display:block}
@@ -499,7 +506,7 @@ function methodBtns(active, withAll=false, allLabel='All'){
 const discCache = {};   // recipes already shown per cooker this session
 function drawDiscMethods(){
   $('#discMethods').innerHTML = METHODS.map(([k,l]) => `<button class="m-btn ${discMethod===k?'on':''}" data-m="${k}">${icon(k)}${l}</button>`).join('');
-  $('#discMethods').querySelectorAll('.m-btn').forEach(b => b.onclick = () => { discMethod = b.dataset.m; $('#mood').value=''; drawDiscMethods(); showMethod(); });
+  $('#discMethods').querySelectorAll('.m-btn').forEach(b => b.onclick = () => { discMethod = b.dataset.m; srcFilter='All'; $('#mood').value=''; drawDiscMethods(); showMethod(); });
 }
 function showMethod(){
   if (discCache[discMethod]) { found = discCache[discMethod]; drawFound($('#discOut')); return; }
@@ -530,9 +537,17 @@ async function ai(body){
   return data;
 }
 let found = [];
+let srcFilter = 'All';
+const SOURCES = ['All','TikTok','Instagram','YouTube','Reddit','Pinterest','Web'];
+const srcOf = r => { const p = r.source_platform || 'Web'; return SOURCES.includes(p) ? p : 'Web'; };
 function drawFound(out){
   const mood = $('#mood').value.trim();
-  out.innerHTML = (found.length && !mood ? `<div class="feedbar"><span class="muted">${found.length} recipes · more added every Sunday</span><button class="btn sm" id="discMore">Find new</button></div>` : '') + found.map((r,i) => recipeCard(r, i, true)).join('') + '';
+  const counts = {}; found.forEach(r => counts[srcOf(r)] = (counts[srcOf(r)]||0)+1);
+  if (srcFilter !== 'All' && !counts[srcFilter]) srcFilter = 'All';
+  const chips = found.length ? `<div class="srcbar">${SOURCES.filter(x => x==='All' || counts[x]).map(x => `<button class="src ${srcFilter===x?'on':''}" data-src="${x}">${x}${x==='All'?'':` <b>${counts[x]}</b>`}</button>`).join('')}</div>` : '';
+  const shown = found.map((r,i) => [r,i]).filter(([r]) => srcFilter==='All' || srcOf(r)===srcFilter);
+  out.innerHTML = (found.length && !mood ? `<div class="feedbar"><span class="muted">${found.length} recipes · more added every Sunday</span><button class="btn sm" id="discMore">Find new</button></div>` : '') + chips + shown.map(([r,i]) => recipeCard(r, i, true)).join('');
+  out.querySelectorAll('[data-src]').forEach(b => b.onclick = () => { srcFilter = b.dataset.src; drawFound(out); });
   bindFound(out);
   $('#discMore')?.addEventListener('click', () => discover(true));
 }
@@ -605,7 +620,7 @@ function img(url, cls=''){ return url ? `<img src="${esc(url)}" alt="" loading="
 function openLink(r, small=true){ return r.source_url ? `<a class="btn ${small?'sm':''}" href="${esc(r.source_url)}" target="_blank" rel="noopener">Open ↗</a>` : ''; }
 const viral = r => { const v = (r.why_viral||'').trim(); return v && v.length <= 48 && !/\b(no|not|n\/a|unknown|unclear|search results?|none)\b/i.test(v) ? v : ''; };
 function platChip(p){
-  const c = {TikTok:'tt',Instagram:'ig',YouTube:'yt',Pinterest:'pin'}[p] || '';
+  const c = {TikTok:'tt',Instagram:'ig',YouTube:'yt',Pinterest:'pin',Reddit:'rd'}[p] || '';
   return p ? `<span class="chip ${c}">${esc(p)}</span>` : '';
 }
 function recipeCard(r, i, isFound){

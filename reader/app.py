@@ -53,6 +53,7 @@ app = FastAPI(title="Fire & Fork video reader")
 
 class ReadRequest(BaseModel):
     url: str
+    info_only: bool = False
 
 
 @app.get("/health")
@@ -165,7 +166,7 @@ def read(req: ReadRequest, x_reader_secret: str = Header(default="")):
     started = time.time()
     log("read start", url)
     try:
-        return _read(url, tmp, started)
+        return _read(url, tmp, started, req.info_only)
     finally:
         # a timed-out download thread may still be writing; clean up a bit later
         t = threading.Timer(120, shutil.rmtree, args=(tmp,), kwargs={"ignore_errors": True})
@@ -173,7 +174,7 @@ def read(req: ReadRequest, x_reader_secret: str = Header(default="")):
         t.start()
 
 
-def _read(url: str, tmp: str, started: float):
+def _read(url: str, tmp: str, started: float, info_only: bool = False):
     cookie_file = None
     if COOKIES:
         cookie_file = os.path.join(tmp, "cookies.txt")
@@ -215,6 +216,9 @@ def _read(url: str, tmp: str, started: float):
         "frames": [],
         "note": "",
     }
+
+    if info_only:
+        return result
 
     if duration and duration > MAX_SECONDS:
         result["note"] = "Video too long to read; used the caption only."
