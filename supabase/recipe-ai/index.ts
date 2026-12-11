@@ -121,8 +121,9 @@ function platformOf(url: string, fallback = "Web") {
 
 // list articles ("23 dinner recipes for December", "best Blackstone recipes") — their cover photo belongs to the article, not this recipe
 function isRoundup(url: string) {
+  if (platformOf(url) !== "Web") return false;
   let path = ""; try { path = new URL(url).pathname.toLowerCase(); } catch { return false; }
-  return /\/\d+-[a-z]|(^|[\/-])(best|top|most-popular)(-|\/|$)|-ideas\b|roundup|recipes-\d{4}|\/articles\/|-(dinners|recipes)\/?$/.test(path);
+  return /\/\d+-[a-z]+-[a-z]|most-popular|-ideas\b|roundup|recipes-\d{4}|\/articles\/|-(dinners|recipes)\/?$/.test(path);
 }
 const JUNK_IMG = /(logo|sharegraphic|placeholder|default[-_]?(og|share|image)|favicon|avatar|sprite|\.svg(\?|$))/i;
 
@@ -434,14 +435,16 @@ Deno.serve(async (req) => {
       const count = new Map<string, number>();
       for (const x of rows) { const i = x.recipe?.image_url; if (i) count.set(i, (count.get(i) ?? 0) + 1); }
       const bad = rows.filter((x) => { const rc = x.recipe ?? {}; const i = rc.image_url ?? "";
-        return (rc.source_url && isRoundup(rc.source_url)) || (i && JUNK_IMG.test(i)) || (i && (count.get(i) ?? 0) > 1 && !/i\.ytimg|redd\.it/.test(i)); });
+        return (rc.source_url && isRoundup(rc.source_url)) || (!i && rc.source_url) || (i && JUNK_IMG.test(i)) || (i && (count.get(i) ?? 0) > 1 && !/i\.ytimg|redd\.it/.test(i)); });
       const fixed: any[] = [];
       for (let k = 0; k < bad.length; k += 6) {
         await Promise.all(bad.slice(k, k + 6).map(async (x) => {
           const rc = x.recipe; let img: string | null = null;
-          if (rc.source_url && isRoundup(rc.source_url)) img = await roundupImage(rc.source_url, rc.title ?? "");
+          const yt = (rc.source_url ?? "").match(/(?:youtube\.com\/(?:shorts\/|watch\?v=|embed\/)|youtu\.be\/)([\w-]{11})/);
+          if (yt) img = `https://i.ytimg.com/vi/${yt[1]}/hqdefault.jpg`;
+          else if (rc.source_url && isRoundup(rc.source_url)) img = await roundupImage(rc.source_url, rc.title ?? "");
           else if (rc.source_url) img = (await pageImage(rc.source_url)).image;
-          if (img && (JUNK_IMG.test(img) || (count.get(img) ?? 0) > 1)) img = null;
+          if (img && (JUNK_IMG.test(img) || ((count.get(img) ?? 0) > 1 && !yt))) img = null;
           img = img ? await persistRemote(img) : null;
           await fetch(`${SB_URL}/rest/v1/discover_feed?id=eq.${x.id}`, { method: "PATCH", headers: SVC(), body: JSON.stringify({ recipe: { ...rc, image_url: img } }) });
           fixed.push({ title: rc.title, image: img ? "found" : "none" });
