@@ -46,7 +46,7 @@ async function callClaude(key: string, system: string, user: string | unknown[],
         "anthropic-beta": "web-fetch-2025-09-10",
         "content-type": "application/json",
       },
-      body: JSON.stringify({ model: MODEL, max_tokens: 8000, system, messages, ...(tools.length ? { tools } : {}) }),
+      body: JSON.stringify({ model: MODEL, max_tokens: 12000, system, messages, ...(tools.length ? { tools } : {}) }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data?.error?.message ?? `Anthropic error ${res.status}`);
@@ -257,7 +257,7 @@ async function redditCandidates(method: string, exclude: Set<string>) {
   }
   const good = posts
     .filter((p) => !p.over_18 && p.score >= 15 && !/\?\s*$/.test(p.title) && redditImage(p) && !exclude.has((p.title ?? "").toLowerCase()))
-    .sort((a, b) => b.score - a.score).slice(0, 8);
+    .sort((a, b) => b.score - a.score).slice(0, 12);
   for (const p of good) {
     const c = await asGet(`${AS}/comments/search?link_id=${p.id}&author=${encodeURIComponent(p.author)}&limit=8&fields=body,score`);
     p._op = (c ?? []).map((x: any) => x.body).join("\n---\n").slice(0, 1500);
@@ -360,8 +360,11 @@ Deno.serve(async (req) => {
       const lanes = [
         "SOURCE: TikTok only. Search TikTok cooking videos (site:tiktok.com) with high view counts. source_url must be the exact tiktok.com/@creator/video/... URL shown in results.",
         "SOURCE: YouTube Shorts only. Search site:youtube.com/shorts for popular recipe Shorts with high view counts. source_url must be the youtube.com/shorts/... URL itself.",
+        "SOURCE: TikTok only, everyday creators. Search TikTok recipe hashtags (#dinnerideas, #easydinner, #whatsfordinner and cooker-specific tags) from the last few weeks, skipping the most famous creators. source_url must be the exact tiktok.com/@creator/video/... URL shown in results.",
         "SOURCE: Instagram Reels only. Search site:instagram.com/reel and viral-recipe roundup articles that link specific Reels. source_url must be the instagram.com/reel/... or instagram.com/p/... URL itself. Return fewer than 4 rather than using another site.",
-        "SOURCE: this month's trend roundups and top recipe sites. Use 'viral/trending recipes' lists from TODAY, Delish, Allrecipes, Food & Wine, Tasty and popular cooker-specific sites (Blackstone, Traeger, Hey Grill Hey, Kitchn). source_url must be the individual recipe's own page that the list links to (or the creator's post it credits), never the list article itself; leave it empty if you can't find it.",
+        "SOURCE: Pinterest only. Search site:pinterest.com for popular recipe pins with lots of saves. source_url must be the pinterest.com/pin/... URL itself. Return fewer than 4 rather than using another site.",
+        "SOURCE: this month's trend roundups. Use 'viral/trending recipes' lists from TODAY, Delish, Allrecipes, Food & Wine and Tasty. source_url must be the individual recipe's own page that the list links to (or the creator's post it credits), never the list article itself; leave it empty if you can't find it.",
+        "SOURCE: the most popular recipes on top cooking sites and cooker brands (Allrecipes, Food Network, Delish, Hey Grill Hey, Traeger, Blackstone, Kitchn, Budget Bytes, Half Baked Harvest). Pick recipes with many ratings or reviews. source_url must be that recipe's own page.",
       ];
       if (READER_URL) fetch(`${READER_URL}/health`).catch(() => {});
       let laneErr = "";
@@ -377,7 +380,7 @@ Deno.serve(async (req) => {
           const cands = await redditCandidates(method, new Set(exclude.map((t) => t.toLowerCase())));
           if (!cands.length) return [];
           const listing = cands.map((p, i) => `#${i} r/${p.subreddit} \u2014 ${p.score} upvotes \u2014 "${p.title}"\nPost: ${(p.selftext ?? "").slice(0, 800)}\nPoster's comments: ${p._op || "(none)"}`).join("\n\n");
-          const system = `You turn popular Reddit cooking posts into recipes. Only use posts that show an actual ${kind} dish cooked on: ${METHOD_LABEL[method]}. Skip questions, equipment, cleaning, and non-${kind} posts. Base each recipe on what the poster said they did; fill normal ingredients and steps for that dish where the post is brief. Return ONLY JSON inside <json></json> tags: an array of up to 4 recipe objects, each with an extra "post_index" (the # number). Leave source_url, source_platform and why_viral as "".\n${RECIPE_SCHEMA}`;
+          const system = `You turn popular Reddit cooking posts into recipes. Only use posts that show an actual ${kind} dish cooked on: ${METHOD_LABEL[method]}. Skip questions, equipment, cleaning, and non-${kind} posts. Base each recipe on what the poster said they did; fill normal ingredients and steps for that dish where the post is brief. Return ONLY JSON inside <json></json> tags: an array of up to 6 recipe objects, each with an extra "post_index" (the # number). Leave source_url, source_platform and why_viral as "".\n${RECIPE_SCHEMA}`;
           const out = await parseOrRepair(key, await callClaude(key, system, listing, []));
           return (Array.isArray(out) ? out : [out]).filter((r) => cands[r?.post_index]).map((r) => {
             const p = cands[r.post_index];
@@ -392,7 +395,7 @@ Deno.serve(async (req) => {
           const cands = await youtubeCandidates(method, new Set(exclude.map((t) => t.toLowerCase())));
           if (!cands.length) return [];
           const listing = cands.map((c: any, i: number) => `#${i} ${c.views} views \u2014 "${c.title}" by ${c.channel}\nDescription: ${c.desc || "(none)"}`).join("\n\n");
-          const system = `You turn popular YouTube cooking Shorts into recipes. Only use videos that are clearly a specific ${kind} dish cooked on: ${METHOD_LABEL[method]}${extra ? `, matching: ${extra}` : ""}. Skip ${method === "xmas" ? "cookies, desserts, drinks" : "breakfast, desserts, snacks"}, vague titles and non-food videos. Use the description's recipe when it has one; otherwise write the standard ingredients and steps for the named dish. Return ONLY JSON inside <json></json> tags: an array of up to 5 recipe objects, each with an extra "video_index" (the # number). Leave source_url, source_platform and why_viral as "".\n${RECIPE_SCHEMA}`;
+          const system = `You turn popular YouTube cooking Shorts into recipes. Only use videos that are clearly a specific ${kind} dish cooked on: ${METHOD_LABEL[method]}${extra ? `, matching: ${extra}` : ""}. Skip ${method === "xmas" ? "cookies, desserts, drinks" : "breakfast, desserts, snacks"}, vague titles and non-food videos. Use the description's recipe when it has one; otherwise write the standard ingredients and steps for the named dish. Return ONLY JSON inside <json></json> tags: an array of up to 6 recipe objects, each with an extra "video_index" (the # number). Leave source_url, source_platform and why_viral as "".\n${RECIPE_SCHEMA}`;
           const out = await parseOrRepair(key, await callClaude(key, system, listing, []));
           return (Array.isArray(out) ? out : [out]).filter((r) => cands[r?.video_index]).map((r) => {
             const c = cands[r.video_index];
