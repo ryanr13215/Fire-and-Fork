@@ -119,8 +119,44 @@ function platformOf(url: string, fallback = "Web") {
   return h ? "Web" : fallback;
 }
 
+// list articles ("23 dinner recipes for December", "best Blackstone recipes") — their cover photo belongs to the article, not this recipe
+function isRoundup(url: string) {
+  let path = ""; try { path = new URL(url).pathname.toLowerCase(); } catch { return false; }
+  return /\/\d+-[a-z]|(^|[\/-])(best|top|most-popular)(-|\/|$)|-ideas\b|roundup|recipes-\d{4}|\/articles\/|-(dinners|recipes)\/?$/.test(path);
+}
+const JUNK_IMG = /(logo|sharegraphic|placeholder|default[-_]?(og|share|image)|favicon|avatar|sprite|\.svg(\?|$))/i;
+
+// find the photo that sits next to this recipe's name inside a list article
+async function roundupImage(url: string, title: string): Promise<string | null> {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 9000);
+  try {
+    const r = await fetch(url, { signal: ctl.signal, redirect: "follow", headers: { "user-agent": UA, accept: "text/html" } });
+    if (!r.ok) return null;
+    const html = (await r.text()).slice(0, 3_000_000);
+    const low = html.toLowerCase();
+    const words = title.toLowerCase().replace(/\(.*?\)/g, "").replace(/[^a-z0-9 &'-]/g, " ").split(/\s+/).filter(Boolean);
+    let at = -1;
+    for (let n = words.length; n >= Math.min(2, words.length) && at < 0; n--) {
+      const phrase = words.slice(0, n).join(" ");
+      const re = new RegExp(`>[^<]{0,40}${phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i");
+      const m = re.exec(low); if (m) at = m.index;
+    }
+    if (at < 0) return null;
+    const pick = (chunk: string) => {
+      for (const tag of chunk.match(/<img[^>]+>/gi) ?? []) {
+        const src = tag.match(/(?:data-lazy-src|data-src|data-original)=["']([^"']+)["']/i)?.[1]
+          ?? tag.match(/srcset=["']([^"' ]+)/i)?.[1] ?? tag.match(/\ssrc=["']([^"']+)["']/i)?.[1];
+        if (!src || src.startsWith("data:") || JUNK_IMG.test(src) || /width=["']?([1-9]\d?)["'\s]/i.test(tag)) continue;
+        return new URL(src.replace(/&amp;/g, "&"), r.url).toString();
+      }
+      return null;
+    };
+    return pick(html.slice(at, at + 8000)) ?? pick(html.slice(Math.max(0, at - 3000), at));
+  } catch { return null; } finally { clearTimeout(t); }
+}
+
 async function enrich(recipes: any[]) {
-  return await Promise.all(recipes.map(async (r) => {
+  const out = await Promise.all(recipes.map(async (r) => {
     let image: string | null = r._img ?? null, dead = false;
     const verified = !!r._skipCheck;
     delete r._img; delete r._skipCheck;
@@ -136,14 +172,21 @@ async function enrich(recipes: any[]) {
       const thumb = `https://i.ytimg.com/vi/${yt[1]}/hqdefault.jpg`;
       const ok = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(r.source_url)}&format=json`).then((x) => x.ok).catch(() => false);
       if (!ok) r.source_url = ""; else image = thumb;
+    } else if (!image && r.source_url && isRoundup(r.source_url)) {
+      image = await roundupImage(r.source_url, r.title ?? "");
     } else if (!image) {
       ({ image, dead } = await pageImage(r.source_url));
     }
+    if (image && JUNK_IMG.test(image)) image = null;
     if (dead) r.source_url = "";
     r.source_platform = r.source_url ? platformOf(r.source_url) : (r.source_platform || "Web");
     r.image_url = await persistRemote(image);
     return r;
   }));
+  const seen = new Map<string, number>();
+  for (const r of out) if (r.image_url) seen.set(r.image_url, (seen.get(r.image_url) ?? 0) + 1);
+  for (const r of out) if (r.image_url && (seen.get(r.image_url) ?? 0) > 1 && !/i\.ytimg|redd\.it/.test(r.image_url)) r.image_url = null;
+  return out;
 }
 
 const SB_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -317,7 +360,7 @@ Deno.serve(async (req) => {
         "SOURCE: TikTok only. Search TikTok cooking videos (site:tiktok.com) with high view counts. source_url must be the exact tiktok.com/@creator/video/... URL shown in results.",
         "SOURCE: YouTube Shorts only. Search site:youtube.com/shorts for popular recipe Shorts with high view counts. source_url must be the youtube.com/shorts/... URL itself.",
         "SOURCE: Instagram Reels only. Search site:instagram.com/reel and viral-recipe roundup articles that link specific Reels. source_url must be the instagram.com/reel/... or instagram.com/p/... URL itself. Return fewer than 4 rather than using another site.",
-        "SOURCE: this month's trend roundups and top recipe sites. Use 'viral/trending recipes' lists from TODAY, Delish, Allrecipes, Food & Wine, Tasty and popular cooker-specific sites (Blackstone, Traeger, Hey Grill Hey, Kitchn). Link the original post the list credits when it gives one, otherwise the recipe page.",
+        "SOURCE: this month's trend roundups and top recipe sites. Use 'viral/trending recipes' lists from TODAY, Delish, Allrecipes, Food & Wine, Tasty and popular cooker-specific sites (Blackstone, Traeger, Hey Grill Hey, Kitchn). source_url must be the individual recipe's own page that the list links to (or the creator's post it credits), never the list article itself; leave it empty if you can't find it.",
       ];
       if (READER_URL) fetch(`${READER_URL}/health`).catch(() => {});
       let laneErr = "";
@@ -382,6 +425,29 @@ Deno.serve(async (req) => {
       const fresh = await search(method, "", feed.map((r) => r.title));
       const added = await feedAdd(method, fresh);
       return json({ ok: true, method, added });
+    }
+
+    if (body.action === "fix_images") {
+      // one-off repair: re-pick photos for feed recipes that came from list articles or got a logo / shared photo
+      if (!body.cron_key || body.cron_key !== (await cronKey())) return json({ error: "Not allowed" }, 401);
+      const rows: any[] = await (await fetch(`${SB_URL}/rest/v1/discover_feed?select=id,recipe`, { headers: SVC() })).json();
+      const count = new Map<string, number>();
+      for (const x of rows) { const i = x.recipe?.image_url; if (i) count.set(i, (count.get(i) ?? 0) + 1); }
+      const bad = rows.filter((x) => { const rc = x.recipe ?? {}; const i = rc.image_url ?? "";
+        return (rc.source_url && isRoundup(rc.source_url)) || (i && JUNK_IMG.test(i)) || (i && (count.get(i) ?? 0) > 1 && !/i\.ytimg|redd\.it/.test(i)); });
+      const fixed: any[] = [];
+      for (let k = 0; k < bad.length; k += 6) {
+        await Promise.all(bad.slice(k, k + 6).map(async (x) => {
+          const rc = x.recipe; let img: string | null = null;
+          if (rc.source_url && isRoundup(rc.source_url)) img = await roundupImage(rc.source_url, rc.title ?? "");
+          else if (rc.source_url) img = (await pageImage(rc.source_url)).image;
+          if (img && (JUNK_IMG.test(img) || (count.get(img) ?? 0) > 1)) img = null;
+          img = img ? await persistRemote(img) : null;
+          await fetch(`${SB_URL}/rest/v1/discover_feed?id=eq.${x.id}`, { method: "PATCH", headers: SVC(), body: JSON.stringify({ recipe: { ...rc, image_url: img } }) });
+          fixed.push({ title: rc.title, image: img ? "found" : "none" });
+        }));
+      }
+      return json({ checked: rows.length, fixed });
     }
 
     if (body.action === "wake") {
